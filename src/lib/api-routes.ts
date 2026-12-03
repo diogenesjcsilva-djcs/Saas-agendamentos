@@ -1421,7 +1421,8 @@ router.get('/bookings/my', authMiddleware, async (req: AuthenticatedRequest, res
       bookings = await query<any>(
         `SELECT b.id, b.provider_id AS "providerId", b.service_id AS "serviceId", b.starts_at AS "startsAt", b.ends_at AS "endsAt", 
                 b.client_name AS "clientName", b.client_email AS "clientEmail", b.client_phone AS "clientPhone", b.status, b.notes,
-                s.name AS "serviceName", p.name AS "providerName"
+                s.name AS "serviceName", p.name AS "providerName",
+                COALESCE(p.time_zone, 'America/Recife') AS "timeZone"
          FROM bookings b
          LEFT JOIN services s ON b.service_id = s.id
          LEFT JOIN providers p ON b.provider_id = p.id
@@ -1433,7 +1434,8 @@ router.get('/bookings/my', authMiddleware, async (req: AuthenticatedRequest, res
       bookings = await query<any>(
         `SELECT b.id, b.provider_id AS "providerId", b.service_id AS "serviceId", b.starts_at AS "startsAt", b.ends_at AS "endsAt", 
                 b.client_name AS "clientName", b.client_email AS "clientEmail", b.client_phone AS "clientPhone", b.status, b.notes,
-                s.name AS "serviceName", p.name AS "providerName"
+                s.name AS "serviceName", p.name AS "providerName",
+                COALESCE(p.time_zone, 'America/Recife') AS "timeZone"
          FROM bookings b
          LEFT JOIN services s ON b.service_id = s.id
          LEFT JOIN providers p ON b.provider_id = p.id
