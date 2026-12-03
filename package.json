@@ -9,6 +9,7 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test:timezone": "tsx --test src/lib/timezone.test.ts",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:sanitize": "tsx src/scripts/sanitize.ts"
   },
