@@ -433,6 +433,12 @@ export default function ClientPortal({
     return new Date(year, month - 1, 1);
   };
 
+  useEffect(() => {
+    const providerMonth = getProviderCalendarMonth();
+    setCurrentMonth(providerMonth);
+    if (!reschedulingBooking) setRescheduleMonth(providerMonth);
+  }, [selectedProvider?.timeZone]);
+
   const selectDateHandler = (day: number) => {
     const year = currentMonth.getFullYear();
     const month = (currentMonth.getMonth() + 1).toString().padStart(2, "0");
