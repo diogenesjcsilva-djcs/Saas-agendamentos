@@ -244,7 +244,8 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
     password, 
     bio, 
     avatarUrl, 
-    serviceLocationType, 
+    serviceLocationType,
+    timeZone,
     slug, 
     themeColor,
     tenantName,
@@ -258,6 +259,16 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
     }
     if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 120)) {
       return res.status(400).json({ error: "Nome inválido." });
+    }
+    if (timeZone !== undefined) {
+      if (typeof timeZone !== 'string' || !timeZone.trim() || timeZone.length > 100) {
+        return res.status(400).json({ error: "Fuso horário inválido." });
+      }
+      try {
+        new Intl.DateTimeFormat('pt-BR', { timeZone }).format(new Date());
+      } catch {
+        return res.status(400).json({ error: "Fuso horário inválido. Selecione uma região válida." });
+      }
     }
 
     const userId = user.userId;
@@ -312,9 +323,10 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
       // Update Providers Table
       await client.query(
         `UPDATE providers 
-         SET name = $1, email = $2, bio = $3, avatar_url = $4, service_location_type = $5 
-         WHERE id = $6`,
-        [targetName, targetEmail, bio || '', avatarUrl || null, locationType, user.providerId]
+         SET name = $1, email = $2, bio = $3, avatar_url = $4, service_location_type = $5,
+             time_zone = COALESCE($6, time_zone)
+         WHERE id = $7`,
+        [targetName, targetEmail, bio || '', avatarUrl || null, locationType, timeZone || null, user.providerId]
       );
 
       // Update Tenant Table (if tenantId is associated)
@@ -350,7 +362,8 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
       // Fetch updated provider
       const provRes = await client.query(
         `SELECT id, tenant_id AS "tenantId", category_id AS "categoryId", name, email, bio, avatar_url AS "avatarUrl",
-                COALESCE(service_location_type, 'own_space') AS "serviceLocationType"
+                COALESCE(service_location_type, 'own_space') AS "serviceLocationType",
+                COALESCE(time_zone, 'America/Recife') AS "timeZone"
          FROM providers WHERE id = $1`,
         [user.providerId]
       );
