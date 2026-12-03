@@ -846,7 +846,7 @@ export default function ProviderDashboard({
                         </div>
                         <div className="flex sm:flex-col items-baseline sm:items-end justify-between shrink-0">
                           <span className="text-[var(--tenant-accent)] font-bold font-mono text-xs">
-                            {bDate.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às {b.startsAt.substring(11, 16)}
+                            {bDate.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: provider.timeZone || "America/Recife" })} às {bDate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })}
                           </span>
                           <span className="text-gray-500 font-medium">{serv?.name} ({formatPrice(serv?.price || 0)})</span>
                         </div>
@@ -954,10 +954,10 @@ export default function ProviderDashboard({
                       <div className="flex flex-col items-end gap-3 justify-center shrink-0 border-t md:border-t-0 pt-4 md:pt-0 border-gray-200">
                         <div className="text-right">
                           <p className="text-[var(--tenant-accent)] font-extrabold font-mono text-sm">
-                            {bDate.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}
+                            {bDate.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", timeZone: provider.timeZone || "America/Recife" })}
                           </p>
                           <p className="text-xs font-bold text-slate-900 font-mono mt-0.5">
-                            ⏰ {b.startsAt.substring(11, 16)} às {b.endsAt.substring(11, 16)} 
+                            ⏰ {bDate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })} às {new Date(b.endsAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })} 
                             <span className="text-3xs text-gray-500 font-normal ml-1">
                               (+{serv?.bufferMinutes}m buffer)
                             </span>
