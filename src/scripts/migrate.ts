@@ -65,6 +65,7 @@ async function runMigration() {
     await client.query(`
       ALTER TABLE providers ADD COLUMN IF NOT EXISTS category_id TEXT REFERENCES categories(id) ON DELETE SET NULL;
       ALTER TABLE providers ADD COLUMN IF NOT EXISTS service_location_type TEXT DEFAULT 'own_space';
+      ALTER TABLE providers ADD COLUMN IF NOT EXISTS time_zone TEXT NOT NULL DEFAULT 'America/Recife';
     `);
 
 

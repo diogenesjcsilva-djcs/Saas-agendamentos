@@ -217,6 +217,7 @@ export default function ProviderDashboard({
   const [settingsEmail, setSettingsEmail] = useState<string>(provider.email || "");
   const [settingsBio, setSettingsBio] = useState<string>(provider.bio || "");
   const [settingsLocationType, setSettingsLocationType] = useState<ServiceLocationType>(provider.serviceLocationType || "both");
+  const [settingsTimeZone, setSettingsTimeZone] = useState<string>(provider.timeZone || "America/Recife");
   const [settingsAvatarUrl, setSettingsAvatarUrl] = useState<string>(provider.avatarUrl || "");
   const [settingsSlug, setSettingsSlug] = useState<string>(tenant?.slug || "");
   const [settingsThemeColor, setSettingsThemeColor] = useState<string>(tenant?.themeColor || "indigo");
@@ -239,6 +240,7 @@ export default function ProviderDashboard({
     setSettingsEmail(provider.email || "");
     setSettingsBio(provider.bio || "");
     setSettingsLocationType(provider.serviceLocationType || "both");
+    setSettingsTimeZone(provider.timeZone || "America/Recife");
     setSettingsAvatarUrl(provider.avatarUrl || "");
     setInlineName(provider.name || "");
     if (tenant) {
@@ -274,6 +276,7 @@ export default function ProviderDashboard({
         bio: settingsBio,
         avatarUrl: settingsAvatarUrl,
         serviceLocationType: settingsLocationType,
+        timeZone: settingsTimeZone,
         slug: settingsSlug || undefined,
         themeColor: settingsThemeColor || undefined,
         tenantName: settingsTenantName || undefined,
@@ -843,7 +846,7 @@ export default function ProviderDashboard({
                         </div>
                         <div className="flex sm:flex-col items-baseline sm:items-end justify-between shrink-0">
                           <span className="text-[var(--tenant-accent)] font-bold font-mono text-xs">
-                            {bDate.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às {b.startsAt.substring(11, 16)}
+                            {bDate.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: provider.timeZone || "America/Recife" })} às {bDate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })}
                           </span>
                           <span className="text-gray-500 font-medium">{serv?.name} ({formatPrice(serv?.price || 0)})</span>
                         </div>
@@ -951,10 +954,10 @@ export default function ProviderDashboard({
                       <div className="flex flex-col items-end gap-3 justify-center shrink-0 border-t md:border-t-0 pt-4 md:pt-0 border-gray-200">
                         <div className="text-right">
                           <p className="text-[var(--tenant-accent)] font-extrabold font-mono text-sm">
-                            {bDate.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" })}
+                            {bDate.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric", timeZone: provider.timeZone || "America/Recife" })}
                           </p>
                           <p className="text-xs font-bold text-slate-900 font-mono mt-0.5">
-                            ⏰ {b.startsAt.substring(11, 16)} às {b.endsAt.substring(11, 16)} 
+                            ⏰ {bDate.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })} às {new Date(b.endsAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: provider.timeZone || "America/Recife" })} 
                             <span className="text-3xs text-gray-500 font-normal ml-1">
                               (+{serv?.bufferMinutes}m buffer)
                             </span>
@@ -1503,6 +1506,56 @@ export default function ProviderDashboard({
                       </span>
                     </Button>
                   </div>
+                </div>
+              </Card>
+
+              {/* Card 1.5: Fuso horário da agenda */}
+              <Card padding="lg" elevation="none" className="space-y-4">
+                <div className="flex items-center gap-2 border-b border-gray-100 pb-3">
+                  <Clock className="w-4 h-4 text-[var(--tenant-accent)]" />
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">Fuso horário da agenda</h3>
+                    <p className="text-2xs text-gray-500 mt-0.5">Define o horário local usado como referência para seus atendimentos.</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                  <Field label="Região / fuso horário *" variant="default" htmlFor="settings-time-zone">
+                    <Select
+                      id="settings-time-zone"
+                      required
+                      value={settingsTimeZone}
+                      onChange={(e) => setSettingsTimeZone(e.target.value)}
+                    >
+                      <optgroup label="Brasil">
+                        <option value="America/Noronha">Fernando de Noronha (UTC−02:00)</option>
+                        <option value="America/Belem">Belém (UTC−03:00)</option>
+                        <option value="America/Fortaleza">Fortaleza (UTC−03:00)</option>
+                        <option value="America/Recife">Recife (UTC−03:00)</option>
+                        <option value="America/Maceio">Maceió (UTC−03:00)</option>
+                        <option value="America/Bahia">Salvador (UTC−03:00)</option>
+                        <option value="America/Sao_Paulo">São Paulo / Brasília (UTC−03:00)</option>
+                        <option value="America/Campo_Grande">Campo Grande (UTC−04:00)</option>
+                        <option value="America/Cuiaba">Cuiabá (UTC−04:00)</option>
+                        <option value="America/Manaus">Manaus (UTC−04:00)</option>
+                        <option value="America/Porto_Velho">Porto Velho (UTC−04:00)</option>
+                        <option value="America/Boa_Vista">Boa Vista (UTC−04:00)</option>
+                        <option value="America/Rio_Branco">Rio Branco (UTC−05:00)</option>
+                        <option value="America/Eirunepe">Eirunepé (UTC−05:00)</option>
+                      </optgroup>
+                      <optgroup label="Outras regiões">
+                        <option value="UTC">UTC</option>
+                        <option value="America/New_York">Nova York</option>
+                        <option value="America/Los_Angeles">Los Angeles</option>
+                        <option value="Europe/Lisbon">Lisboa</option>
+                        <option value="Europe/London">Londres</option>
+                        <option value="Europe/Paris">Paris</option>
+                        <option value="Asia/Tokyo">Tóquio</option>
+                      </optgroup>
+                    </Select>
+                  </Field>
+                  <p className="text-2xs text-gray-500 leading-relaxed">
+                    Selecione o fuso local em que você organiza sua agenda. Essa preferência fica salva no seu perfil e será usada na próxima etapa de integração dos cálculos e da exibição dos horários.
+                  </p>
                 </div>
               </Card>
 

@@ -418,14 +418,26 @@ export default function ClientPortal({
     setRescheduleMonth(new Date(rescheduleMonth.getFullYear(), rescheduleMonth.getMonth() + 1, 1));
   };
 
-  // Format today's local date string in YYYY-MM-DD
+  // Calendar dates and displayed booking times follow the provider's time zone.
   const getTodayLocalDateString = (): string => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = (now.getMonth() + 1).toString().padStart(2, "0");
-    const d = now.getDate().toString().padStart(2, "0");
-    return `${y}-${m}-${d}`;
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: selectedProvider?.timeZone || "America/Recife",
+      year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
   };
+
+  const getProviderCalendarMonth = (): Date => {
+    const [year, month] = getTodayLocalDateString().split("-").map(Number);
+    return new Date(year, month - 1, 1);
+  };
+
+  useEffect(() => {
+    const providerMonth = getProviderCalendarMonth();
+    setCurrentMonth(providerMonth);
+    if (!reschedulingBooking) setRescheduleMonth(providerMonth);
+  }, [selectedProvider?.timeZone]);
 
   const selectDateHandler = (day: number) => {
     const year = currentMonth.getFullYear();
@@ -1329,8 +1341,9 @@ export default function ClientPortal({
                 <div className="divide-y divide-gray-100 border-t border-gray-100">
                   {myBookings.map((booking) => {
                     const start = new Date(booking.startsAt);
-                    const formattedDate = start.toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric" });
-                    const formattedTime = start.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+                    const bookingTimeZone = booking.timeZone || selectedProvider?.timeZone || "America/Recife";
+                    const formattedDate = start.toLocaleDateString("pt-BR", { day: "numeric", month: "short", year: "numeric", timeZone: bookingTimeZone });
+                    const formattedTime = start.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: bookingTimeZone });
 
                     const isCancelled = booking.status === "cancelled";
                     const isCompleted = booking.status === "completed";
@@ -1362,7 +1375,7 @@ export default function ClientPortal({
                               className="px-3 py-1.5 rounded-lg text-2xs"
                               onClick={() => {
                                 setReschedulingBooking(booking);
-                                setRescheduleMonth(new Date());
+                                setRescheduleMonth(getProviderCalendarMonth());
                                 setRescheduleDate("");
                                 setSelectedRescheduleSlot(null);
                               }}

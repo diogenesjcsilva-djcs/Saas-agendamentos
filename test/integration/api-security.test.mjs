@@ -157,6 +157,12 @@ test('booking creation validates service-provider ownership and rejects overlap'
     body: { name: 'Booking integration service', description: 'test', durationMinutes: 30, bufferMinutes: 0, price: 20 },
   });
   assert.equal(createdService.response.status, 201, JSON.stringify(createdService.data));
+  const schedule = await request('/availability-rules', {
+    method: 'PUT',
+    token: tokenA,
+    body: { providerId: meA.providerId, rules: [{ dayOfWeek: 1, startTime: '00:00', endTime: '23:59' }] },
+  });
+  assert.equal(schedule.response.status, 200, JSON.stringify(schedule.data));
   const startsAt = '2032-06-14T10:00:00.000Z';
   const bookingPayload = {
     providerId: meA.providerId,
@@ -194,6 +200,12 @@ test('booking cancellation is restricted to the owning client or provider', asyn
     body: { name: 'Cancellation integration service', description: 'test', durationMinutes: 30, bufferMinutes: 0, price: 20 },
   });
   assert.equal(service.response.status, 201, JSON.stringify(service.data));
+  const schedule = await request('/availability-rules', {
+    method: 'PUT',
+    token: tokenA,
+    body: { providerId: meA.providerId, rules: [{ dayOfWeek: 1, startTime: '00:00', endTime: '23:59' }] },
+  });
+  assert.equal(schedule.response.status, 200, JSON.stringify(schedule.data));
   const email = `cancel-owner-${Date.now()}@example.test`;
   const booking = await request('/bookings', {
     method: 'POST',

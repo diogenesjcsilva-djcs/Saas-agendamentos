@@ -25,6 +25,8 @@ jobs:
         run: npm ci
       - name: TypeScript validation
         run: npm run lint
+      - name: Provider timezone and DST unit tests
+        run: npm run test:timezone
       - name: Production build
         run: npm run build
 

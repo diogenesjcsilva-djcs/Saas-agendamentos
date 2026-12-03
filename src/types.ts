@@ -31,6 +31,7 @@ export interface Provider {
   bio: string;
   avatarUrl?: string;
   serviceLocationType?: ServiceLocationType; // 'own_space' | 'at_client' | 'both'
+  timeZone?: string; // IANA timezone, e.g. 'America/Recife'
 }
 
 export interface Service {
