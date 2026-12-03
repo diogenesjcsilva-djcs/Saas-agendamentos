@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { authMiddleware, AuthenticatedRequest, getJwtSecret } from './auth-middleware.js';
 import { createRateLimiter } from './rate-limiter.js';
+import { getZonedDateTimeParts, getWeekdayForDate, localDateTimeToUtc, getLocalDayBounds } from './timezone.js';
 import { 
   Tenant, 
   Provider, 
@@ -35,6 +36,58 @@ const isValidEmail = (email: any): boolean => {
   const regex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   return regex.test(email.trim());
 };
+
+
+/**
+ * Validate the requested instant against the provider's local weekly schedule
+ * or date exception. The database stores instants in UTC; schedule values are
+ * wall-clock times in the provider's IANA time zone.
+ */
+async function isWithinProviderAvailability(
+  db: { query: (sql: string, values?: unknown[]) => Promise<{ rows: any[] }> },
+  providerId: string,
+  startsAt: Date,
+  endsAt: Date,
+  timeZone: string
+): Promise<boolean> {
+  if (startsAt.getTime() < Date.now()) return false;
+  const start = getZonedDateTimeParts(startsAt, timeZone);
+  const end = getZonedDateTimeParts(endsAt, timeZone);
+  if (start.date !== end.date) return false;
+
+  const exceptionResult = await db.query(
+    `SELECT is_blocked AS "isBlocked", start_time AS "startTime", end_time AS "endTime"
+     FROM availability_exceptions WHERE provider_id = $1 AND date = $2 LIMIT 1`,
+    [providerId, start.date]
+  );
+  const exception = exceptionResult.rows[0];
+  let windows: { start: string; end: string }[] = [];
+  if (exception) {
+    if (exception.isBlocked) return false;
+    if (exception.startTime && exception.endTime) {
+      windows = [{ start: exception.startTime, end: exception.endTime }];
+    }
+  } else {
+    const rulesResult = await db.query(
+      `SELECT start_time AS "startTime", end_time AS "endTime"
+       FROM availability_rules WHERE provider_id = $1 AND day_of_week = $2`,
+      [providerId, start.weekday]
+    );
+    windows = rulesResult.rows.map(row => ({ start: row.startTime, end: row.endTime }));
+  }
+
+  const toMinutes = (value: string) => {
+    const [hours, minutes] = String(value).slice(0, 5).split(":").map(Number);
+    return hours * 60 + minutes;
+  };
+  const startMinute = start.hour * 60 + start.minute;
+  const endMinute = end.hour * 60 + end.minute;
+  return windows.some(window =>
+    startMinute >= toMinutes(window.start) &&
+    endMinute <= toMinutes(window.end) &&
+    endMinute > startMinute
+  );
+}
 
 // 1. Get all Tenants
 router.get('/tenants', async (req, res) => {
@@ -823,7 +876,7 @@ router.get('/slots', async (req, res) => {
 
     // 2. Fetch Provider
     const providers = await query<Provider>(
-      `SELECT id, tenant_id AS "tenantId", name, email, bio 
+      `SELECT id, tenant_id AS "tenantId", name, email, bio, COALESCE(time_zone, 'America/Recife') AS "timeZone"
        FROM providers WHERE id = $1 LIMIT 1`,
       [service.providerId]
     );
@@ -832,8 +885,12 @@ router.get('/slots', async (req, res) => {
     }
     const provider = providers[0];
 
-    // Determine Day of Week (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
-    const dayOfWeek = requestedDayStart.getUTCDay();
+    const timeZone = provider.timeZone || "America/Recife";
+    const dayBounds = getLocalDayBounds(date, timeZone);
+    if (!dayBounds) return res.status(400).json({ error: "Não foi possível interpretar a data no fuso horário do profissional." });
+
+    // Weekly rules use the weekday of the provider's local calendar date.
+    const dayOfWeek = getWeekdayForDate(date);
 
     // 3. Resolve active availability windows for this provider/day
     const exceptions = await query<AvailabilityException>(
@@ -868,7 +925,8 @@ router.get('/slots', async (req, res) => {
       return res.json([]);
     }
 
-    const requestedDayEnd = new Date(requestedDayStart.getTime() + 24 * 60 * 60 * 1000);
+    const requestedDayStart = dayBounds.start;
+    const requestedDayEnd = dayBounds.end;
 
     // Include adjacent days so appointments and buffers crossing midnight are considered.
     const bookings = await query<any>(
@@ -897,7 +955,6 @@ router.get('/slots', async (req, res) => {
     const duration = service.durationMinutes;
     const stepMinutes = duration <= 30 ? 15 : 30;
 
-    const requestedDayStartMs = requestedDayStart.getTime();
     const blockedRanges = bookings.map(b => ({
       start: new Date(b.startsAt).getTime(),
       realEnd: new Date(b.endsAt).getTime(),
@@ -914,8 +971,13 @@ router.get('/slots', async (req, res) => {
         if (endMin > windowEnd) continue;
 
         const timeStr = minutesToTime(startMin);
-        const slotStartMs = requestedDayStartMs + startMin * 60 * 1000;
-        const slotEndMs = requestedDayStartMs + endMin * 60 * 1000;
+        const slotStart = localDateTimeToUtc(date, timeStr, timeZone);
+        if (!slotStart) continue; // Skip nonexistent wall times during DST jumps.
+        const slotEnd = new Date(slotStart.getTime() + duration * 60 * 1000);
+        const localEnd = getZonedDateTimeParts(slotEnd, timeZone);
+        if (localEnd.date !== date || localEnd.hour * 60 + localEnd.minute > windowEnd) continue;
+        const slotStartMs = slotStart.getTime();
+        const slotEndMs = slotEnd.getTime();
         const requestedBufferMs = Number(service.bufferMinutes) * 60 * 1000;
         let isAvailable = true;
         let conflictReason = "";
@@ -941,7 +1003,7 @@ router.get('/slots', async (req, res) => {
           }
         }
 
-        const datetimeStr = new Date(slotStartMs).toISOString();
+        const datetimeStr = slotStart.toISOString();
 
         slots.push({
           time: timeStr,
@@ -1009,14 +1071,27 @@ router.post('/bookings', bookingRateLimiter, async (req, res) => {
       return res.status(409).json({ error: "A duração ou o intervalo configurado para o serviço é inválido." });
     }
 
-    // Calculate endsAt
+    // Calculate the elapsed end instant, while interpreting the schedule in the provider's zone.
     const startObj = new Date(startsAt);
     const endObj = new Date(startObj.getTime() + serviceDurationMinutes * 60 * 1000);
     const endsAt = endObj.toISOString();
-
-    // Use the normalized UTC date consistently with rescheduling and timestamp checks.
-    const dayStart = new Date(Date.UTC(startObj.getUTCFullYear(), startObj.getUTCMonth(), startObj.getUTCDate()));
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const providerResult = await client.query(
+      `SELECT COALESCE(time_zone, 'America/Recife') AS "timeZone" FROM providers WHERE id = $1 LIMIT 1`,
+      [providerId]
+    );
+    if (providerResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: "Profissional não encontrado." });
+    }
+    const timeZone = providerResult.rows[0].timeZone || "America/Recife";
+    const localStart = getZonedDateTimeParts(startObj, timeZone);
+    const localBounds = getLocalDayBounds(localStart.date, timeZone);
+    if (!localBounds || !(await isWithinProviderAvailability(client, providerId, startObj, endObj, timeZone))) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: "slot_unavailable", message: "O horário está fora do expediente ou bloqueado pelo profissional." });
+    }
+    const dayStart = localBounds.start;
+    const dayEnd = localBounds.end;
 
     // Serialize booking mutations per provider. A provider-wide transaction lock
     // also coordinates bookings on adjacent days when a duration/buffer crosses midnight.
@@ -1493,8 +1568,25 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
     }
 
     const endsAt = new Date(startObj.getTime() + durationMinutes * 60 * 1000).toISOString();
-    const dayStart = new Date(Date.UTC(startObj.getUTCFullYear(), startObj.getUTCMonth(), startObj.getUTCDate()));
-    const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+    const providerResult = await client.query(
+      `SELECT COALESCE(time_zone, 'America/Recife') AS "timeZone" FROM providers WHERE id = $1 LIMIT 1`,
+      [booking.providerId]
+    );
+    if (providerResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: "Profissional não encontrado." });
+    }
+    const timeZone = providerResult.rows[0].timeZone || "America/Recife";
+    const localStart = getZonedDateTimeParts(startObj, timeZone);
+    const localBounds = getLocalDayBounds(localStart.date, timeZone);
+    if (!localBounds || !(await isWithinProviderAvailability(client, booking.providerId, startObj, new Date(endsAt), timeZone))) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: "slot_unavailable", message: "O horário está fora do expediente ou bloqueado pelo profissional." });
+    }
+    const dayStart = localBounds.start;
+    const dayEnd = localBounds.end;
 
     // Use the same provider-wide transaction lock as booking creation. This avoids
     // races with adjacent-day buffers and also serializes empty-result checks.
