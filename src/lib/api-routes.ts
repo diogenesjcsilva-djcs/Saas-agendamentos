@@ -80,8 +80,8 @@ async function isWithinProviderAvailability(
     const [hours, minutes] = String(value).slice(0, 5).split(":").map(Number);
     return hours * 60 + minutes;
   };
-  const startMinute = start.hour * 60 + start.minute;
-  const endMinute = end.hour * 60 + end.minute;
+  const startMinute = start.hour * 60 + start.minute + start.second / 60;
+  const endMinute = end.hour * 60 + end.minute + end.second / 60;
   return windows.some(window =>
     startMinute >= toMinutes(window.start) &&
     endMinute <= toMinutes(window.end)
