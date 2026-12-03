@@ -301,6 +301,7 @@ export async function updateProviderSettings(settings: {
   bio?: string;
   avatarUrl?: string;
   serviceLocationType?: 'own_space' | 'at_client' | 'both';
+  timeZone?: string;
   slug?: string;
   themeColor?: string;
   tenantName?: string;
