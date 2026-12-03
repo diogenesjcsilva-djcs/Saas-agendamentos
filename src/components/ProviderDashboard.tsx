@@ -217,6 +217,7 @@ export default function ProviderDashboard({
   const [settingsEmail, setSettingsEmail] = useState<string>(provider.email || "");
   const [settingsBio, setSettingsBio] = useState<string>(provider.bio || "");
   const [settingsLocationType, setSettingsLocationType] = useState<ServiceLocationType>(provider.serviceLocationType || "both");
+  const [settingsTimeZone, setSettingsTimeZone] = useState<string>(provider.timeZone || "America/Recife");
   const [settingsAvatarUrl, setSettingsAvatarUrl] = useState<string>(provider.avatarUrl || "");
   const [settingsSlug, setSettingsSlug] = useState<string>(tenant?.slug || "");
   const [settingsThemeColor, setSettingsThemeColor] = useState<string>(tenant?.themeColor || "indigo");
@@ -239,6 +240,7 @@ export default function ProviderDashboard({
     setSettingsEmail(provider.email || "");
     setSettingsBio(provider.bio || "");
     setSettingsLocationType(provider.serviceLocationType || "both");
+    setSettingsTimeZone(provider.timeZone || "America/Recife");
     setSettingsAvatarUrl(provider.avatarUrl || "");
     setInlineName(provider.name || "");
     if (tenant) {
@@ -274,6 +276,7 @@ export default function ProviderDashboard({
         bio: settingsBio,
         avatarUrl: settingsAvatarUrl,
         serviceLocationType: settingsLocationType,
+        timeZone: settingsTimeZone,
         slug: settingsSlug || undefined,
         themeColor: settingsThemeColor || undefined,
         tenantName: settingsTenantName || undefined,
@@ -1503,6 +1506,56 @@ export default function ProviderDashboard({
                       </span>
                     </Button>
                   </div>
+                </div>
+              </Card>
+
+              {/* Card 1.5: Fuso horário da agenda */}
+              <Card padding="lg" elevation="none" className="space-y-4">
+                <div className="flex items-center gap-2 border-b border-gray-100 pb-3">
+                  <Clock className="w-4 h-4 text-[var(--tenant-accent)]" />
+                  <div>
+                    <h3 className="font-bold text-slate-900 text-sm">Fuso horário da agenda</h3>
+                    <p className="text-2xs text-gray-500 mt-0.5">Define o horário local usado como referência para seus atendimentos.</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+                  <Field label="Região / fuso horário *" variant="default" htmlFor="settings-time-zone">
+                    <Select
+                      id="settings-time-zone"
+                      required
+                      value={settingsTimeZone}
+                      onChange={(e) => setSettingsTimeZone(e.target.value)}
+                    >
+                      <optgroup label="Brasil">
+                        <option value="America/Noronha">Fernando de Noronha (UTC−02:00)</option>
+                        <option value="America/Belem">Belém (UTC−03:00)</option>
+                        <option value="America/Fortaleza">Fortaleza (UTC−03:00)</option>
+                        <option value="America/Recife">Recife (UTC−03:00)</option>
+                        <option value="America/Maceio">Maceió (UTC−03:00)</option>
+                        <option value="America/Bahia">Salvador (UTC−03:00)</option>
+                        <option value="America/Sao_Paulo">São Paulo / Brasília (UTC−03:00)</option>
+                        <option value="America/Campo_Grande">Campo Grande (UTC−04:00)</option>
+                        <option value="America/Cuiaba">Cuiabá (UTC−04:00)</option>
+                        <option value="America/Manaus">Manaus (UTC−04:00)</option>
+                        <option value="America/Porto_Velho">Porto Velho (UTC−04:00)</option>
+                        <option value="America/Boa_Vista">Boa Vista (UTC−04:00)</option>
+                        <option value="America/Rio_Branco">Rio Branco (UTC−05:00)</option>
+                        <option value="America/Eirunepe">Eirunepé (UTC−05:00)</option>
+                      </optgroup>
+                      <optgroup label="Outras regiões">
+                        <option value="UTC">UTC</option>
+                        <option value="America/New_York">Nova York</option>
+                        <option value="America/Los_Angeles">Los Angeles</option>
+                        <option value="Europe/Lisbon">Lisboa</option>
+                        <option value="Europe/London">Londres</option>
+                        <option value="Europe/Paris">Paris</option>
+                        <option value="Asia/Tokyo">Tóquio</option>
+                      </optgroup>
+                    </Select>
+                  </Field>
+                  <p className="text-2xs text-gray-500 leading-relaxed">
+                    Os horários de funcionamento e os agendamentos deverão seguir este fuso, independentemente de onde o cliente acessar a página.
+                  </p>
                 </div>
               </Card>
 
