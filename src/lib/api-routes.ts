@@ -84,8 +84,7 @@ async function isWithinProviderAvailability(
   const endMinute = end.hour * 60 + end.minute;
   return windows.some(window =>
     startMinute >= toMinutes(window.start) &&
-    endMinute <= toMinutes(window.end) &&
-    endMinute > startMinute
+    endMinute <= toMinutes(window.end)
   );
 }
 
