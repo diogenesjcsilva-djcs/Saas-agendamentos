@@ -1554,7 +1554,7 @@ export default function ProviderDashboard({
                     </Select>
                   </Field>
                   <p className="text-2xs text-gray-500 leading-relaxed">
-                    Os horários de funcionamento e os agendamentos deverão seguir este fuso, independentemente de onde o cliente acessar a página.
+                    Selecione o fuso local em que você organiza sua agenda. Essa preferência fica salva no seu perfil e será usada na próxima etapa de integração dos cálculos e da exibição dos horários.
                   </p>
                 </div>
               </Card>
