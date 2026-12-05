@@ -80,7 +80,7 @@ jobs:
           cat /tmp/scheduler-server.log
           exit 1
       - name: Run API integration and tenant-isolation tests
-        run: node --test test/integration/*.test.mjs
+        run: node --import tsx --test test/integration/*.test.mjs
       - name: Show application logs on failure
         if: failure()
         run: cat /tmp/scheduler-server.log
