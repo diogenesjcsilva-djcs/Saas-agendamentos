@@ -1430,9 +1430,9 @@ router.get('/bookings/my', authMiddleware, async (req: AuthenticatedRequest, res
          FROM bookings b
          LEFT JOIN services s ON b.service_id = s.id
          LEFT JOIN providers p ON b.provider_id = p.id
-         WHERE b.client_email = $1
+         WHERE b.client_user_id = $1
          ORDER BY b.starts_at DESC`,
-        [user.email]
+        [user.userId]
       );
     } else {
       bookings = await query<any>(
@@ -1487,7 +1487,7 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
     // in the same order: provider advisory lock, then booking row lock. This
     // avoids a deadlock with booking creation, which takes the provider lock first.
     const initialBookingResult = await client.query(
-      `SELECT id, provider_id AS "providerId", client_email AS "clientEmail"
+      `SELECT id, provider_id AS "providerId", client_user_id AS "clientUserId"
        FROM bookings WHERE id = $1`,
       [bookingId]
     );
@@ -1498,7 +1498,7 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
     }
     const initialBooking = initialBookingResult.rows[0];
     const initiallyAuthorized =
-      (user.role === 'client' && user.email === initialBooking.clientEmail) ||
+      (user.role === 'client' && user.userId === initialBooking.clientUserId) ||
       (user.role === 'provider' && !!user.providerId && user.providerId === initialBooking.providerId);
     if (!initiallyAuthorized) {
       await client.query('ROLLBACK');
@@ -1513,7 +1513,7 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
 
     const bookingResult = await client.query(
       `SELECT id, provider_id AS "providerId", service_id AS "serviceId",
-              client_email AS "clientEmail", status
+              client_user_id AS "clientUserId", status
        FROM bookings WHERE id = $1 FOR UPDATE`,
       [bookingId]
     );
@@ -1530,7 +1530,7 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
     }
 
     if (user.role === 'client') {
-      if (user.email !== booking.clientEmail) {
+      if (user.userId !== booking.clientUserId) {
         await client.query('ROLLBACK');
         transactionOpen = false;
         return res.status(403).json({ error: "Você não tem permissão para alterar este agendamento." });
@@ -1642,13 +1642,13 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
       `UPDATE bookings
        SET starts_at = $1, ends_at = $2
        WHERE id = $3 AND status = $7
-         AND (($4 = 'client' AND client_email = $5)
+         AND (($4 = 'client' AND client_user_id = $5)
            OR ($4 = 'provider' AND provider_id = $6))
        RETURNING id, provider_id AS "providerId", service_id AS "serviceId",
                  starts_at AS "startsAt", ends_at AS "endsAt",
                  client_name AS "clientName", client_email AS "clientEmail",
                  client_phone AS "clientPhone", status, notes`,
-      [startObj.toISOString(), endsAt, bookingId, user.role, user.email, user.providerId || null, booking.status]
+      [startObj.toISOString(), endsAt, bookingId, user.role, user.userId, user.providerId || null, booking.status]
     );
 
     if (updateResult.rows.length === 0) {
