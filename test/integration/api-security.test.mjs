@@ -234,11 +234,15 @@ test('booking ownership is bound to authenticated client ID, never a claimed ema
   assert.equal(owner.response.status, 201, JSON.stringify(owner.data));
   const guestOwnerAttempt = await request(`/bookings/${booking.data.id}`, { method: 'PATCH', token: owner.data.token, body: { status: 'cancelled' } });
   assert.equal(guestOwnerAttempt.response.status, 409, 'matching email must not claim an anonymous booking');
+  const guestRescheduleAttempt = await request(`/bookings/${booking.data.id}/reschedule`, { method: 'PATCH', token: owner.data.token, body: { startsAt: '2032-06-14T14:00:00.000Z' } });
+  assert.equal(guestRescheduleAttempt.response.status, 403, 'matching email must not reschedule an anonymous booking');
 
   const ownedBooking = await request('/bookings', { method: 'POST', token: owner.data.token, body: { providerId: meA.providerId, serviceId: service.data.id, startsAt: '2032-06-14T13:00:00.000Z', clientName: 'Cancellation Test Client', clientEmail: email, clientPhone: '+5511888888888' } });
   assert.equal(ownedBooking.response.status, 201, JSON.stringify(ownedBooking.data));
   const clientBookings = await request('/bookings', { token: owner.data.token });
   assert.deepEqual(clientBookings.data.map(item => item.id), [ownedBooking.data.id], 'client listing must use authenticated user ID, not email');
+  const myBookings = await request('/bookings/my', { token: owner.data.token });
+  assert.deepEqual(myBookings.data.map(item => item.id), [ownedBooking.data.id], 'my-bookings listing must use authenticated user ID, not email');
   const cancel = await request(`/bookings/${ownedBooking.data.id}`, {
     method: 'PATCH',
     token: owner.data.token,
