@@ -415,6 +415,9 @@ A rota agora limita a lista a 50 regras, valida dia da semana entre 0 e 6, exige
 - Reservas antigas/guest não vinculadas não podem ser consultadas ou canceladas por uma conta criada posteriormente com o mesmo e-mail. O profissional responsável continua podendo gerenciá-las.
 - Testes de integração cobrem tentativa de reivindicar/cancelar/reagendar reserva guest por e-mail, listagens isoladas por ID de usuário e tentativa de criar reserva usando e-mail de terceiro.
 
+
+- **Limite conhecido:** esta rodada não adiciona envio/validação de código por e-mail; o cadastro com senha ainda não prova que a pessoa controla o endereço informado. Isso não permite reivindicar reservas guest nem acessar reservas de outra conta, pois a autorização agora depende de `client_user_id`. Se a aplicação precisar marcar e-mail como verificado ou enviar notificações sensíveis, deve-se implementar um fluxo separado com token de uso único e provedor de e-mail configurado.
+
 ### 19. Rate limiting compartilhado no PostgreSQL
 - Substituído o mapa em memória por UPSERT atômico em `rate_limit_counters`, com escopos independentes para autenticação, criação de reservas e criação de estabelecimentos.
 - O identificador do IP é armazenado como hash SHA-256; o endereço IP bruto não é persistido.
