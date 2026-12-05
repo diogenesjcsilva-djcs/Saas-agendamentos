@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { authMiddleware, AuthenticatedRequest, getJwtSecret } from './auth-middleware.js';
 import { createRateLimiter } from './rate-limiter.js';
+import { optionalAuthMiddleware } from './auth-middleware.js';
 import { getZonedDateTimeParts, getWeekdayForDate, localDateTimeToUtc, getLocalDayBounds } from './timezone.js';
 import { 
   Tenant, 
@@ -19,9 +20,9 @@ import {
 const router = Router();
 
 // Rate Limiters for sensitive actions
-const authRateLimiter = createRateLimiter(60 * 1000, 20, "Muitas tentativas de autenticação. Por favor, aguarde um minuto.");
-const bookingRateLimiter = createRateLimiter(60 * 1000, 30, "Muitas solicitações de agendamento. Por favor, aguarde um momento.");
-const tenantRateLimiter = createRateLimiter(60 * 1000, 10, "Muitas tentativas de criação de estabelecimento. Por favor, aguarde.");
+const authRateLimiter = createRateLimiter(60 * 1000, 20, "Muitas tentativas de autenticação. Por favor, aguarde um minuto.", "auth");
+const bookingRateLimiter = createRateLimiter(60 * 1000, 30, "Muitas solicitações de agendamento. Por favor, aguarde um momento.", "booking");
+const tenantRateLimiter = createRateLimiter(60 * 1000, 10, "Muitas tentativas de criação de estabelecimento. Por favor, aguarde.", "tenant");
 
 // Helper to convert Date object or string to UTC ISO string
 const toISOString = (val: any): string => {
@@ -823,9 +824,9 @@ router.get('/bookings', authMiddleware, async (req: AuthenticatedRequest, res) =
         `SELECT id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", 
                 client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes,
                 client_address AS "clientAddress", service_location_type AS "serviceLocationType"
-         FROM bookings WHERE client_email = $1
+         FROM bookings WHERE client_user_id = $1
          ORDER BY starts_at DESC`,
-        [user.email]
+        [user.userId]
       );
     } else {
       return res.status(403).json({ error: "Acesso não permitido." });
@@ -1022,7 +1023,7 @@ router.get('/slots', async (req, res) => {
 });
 
 // 10. POST a booking (includes concurrency prevention constraint check with SQL transaction)
-router.post('/bookings', bookingRateLimiter, async (req, res) => {
+router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req: AuthenticatedRequest, res) => {
   const { providerId, serviceId, startsAt, clientName, clientEmail, clientPhone, notes } = req.body;
   
   if (!providerId || !serviceId || !startsAt || !clientName || !clientEmail || !clientPhone) {
@@ -1035,6 +1036,9 @@ router.post('/bookings', bookingRateLimiter, async (req, res) => {
     return res.status(400).json({ error: "Nome do cliente inválido." });
   }
   if (!isValidEmail(clientEmail)) return res.status(400).json({ error: "E-mail do cliente inválido." });
+  if (req.user && (req.user.role !== "client" || req.user.email.toLowerCase() !== clientEmail.trim().toLowerCase())) {
+    return res.status(403).json({ error: "O e-mail do agendamento deve corresponder à conta de cliente autenticada." });
+  }
   if (typeof clientPhone !== 'string' || !clientPhone.trim() || clientPhone.length > 40) {
     return res.status(400).json({ error: "Telefone do cliente inválido." });
   }
@@ -1155,9 +1159,9 @@ router.post('/bookings', bookingRateLimiter, async (req, res) => {
     // 3. Insert new booking
     const newId = "booking-" + randomUUID();
     const insertRes = await client.query(
-      `INSERT INTO bookings (id, provider_id, service_id, starts_at, ends_at, client_name, client_email, client_phone, status, notes) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) 
-       RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes`,
+      `INSERT INTO bookings (id, provider_id, service_id, starts_at, ends_at, client_name, client_email, client_phone, status, notes, client_user_id) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) 
+       RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes, client_user_id AS "clientUserId"`,
       [
         newId,
         providerId,
@@ -1168,7 +1172,8 @@ router.post('/bookings', bookingRateLimiter, async (req, res) => {
         clientEmail.toLowerCase().trim(),
         clientPhone.trim(),
         'confirmed',
-        notes || null
+        notes || null,
+        req.user?.userId || null
       ]
     );
 
@@ -1204,7 +1209,7 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
 
   try {
     const bookingRows = await query<any>(
-      `SELECT provider_id AS "providerId", client_email AS "clientEmail", status FROM bookings WHERE id = $1`,
+      `SELECT provider_id AS "providerId", client_user_id AS "clientUserId", status FROM bookings WHERE id = $1`,
       [req.params.id]
     );
     if (bookingRows.length === 0) {
@@ -1219,7 +1224,7 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
 
     if (user.role === 'client') {
       transitionAllowed =
-        user.email === booking.clientEmail &&
+        user.userId === booking.clientUserId &&
         status === 'cancelled' &&
         ['pending', 'confirmed'].includes(currentStatus);
     } else if (user.role === 'provider') {
@@ -1240,12 +1245,12 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
     const rows = await query<Booking>(
       `UPDATE bookings SET status = $1
        WHERE id = $2 AND status = $6
-         AND (($3 = 'client' AND client_email = $4 AND $1 = 'cancelled')
+         AND (($3 = 'client' AND client_user_id = $7 AND $1 = 'cancelled')
            OR ($3 = 'provider' AND provider_id = $5
              AND (($6 = 'pending' AND $1 IN ('confirmed', 'cancelled'))
                OR ($6 = 'confirmed' AND $1 IN ('completed', 'cancelled')))))
        RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes`,
-      [status, req.params.id, user.role, user.email, user.providerId || null, currentStatus]
+      [status, req.params.id, user.role, user.email, user.providerId || null, currentStatus, user.userId]
     );
     if (rows.length === 0) {
       return res.status(409).json({ error: "O agendamento foi alterado por outra solicitação ou a transição não é permitida." });
