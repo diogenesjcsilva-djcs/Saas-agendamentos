@@ -237,6 +237,8 @@ test('booking ownership is bound to authenticated client ID, never a claimed ema
 
   const ownedBooking = await request('/bookings', { method: 'POST', token: owner.data.token, body: { providerId: meA.providerId, serviceId: service.data.id, startsAt: '2032-06-14T13:00:00.000Z', clientName: 'Cancellation Test Client', clientEmail: email, clientPhone: '+5511888888888' } });
   assert.equal(ownedBooking.response.status, 201, JSON.stringify(ownedBooking.data));
+  const clientBookings = await request('/bookings', { token: owner.data.token });
+  assert.deepEqual(clientBookings.data.map(item => item.id), [ownedBooking.data.id], 'client listing must use authenticated user ID, not email');
   const cancel = await request(`/bookings/${ownedBooking.data.id}`, {
     method: 'PATCH',
     token: owner.data.token,
@@ -263,4 +265,15 @@ test('authenticated client cannot book under a different email address', async (
   assert.equal(service.response.status, 201);
   const result = await request('/bookings', { method: 'POST', token: registered.data.token, body: { providerId: (await request('/auth/me', { token: tokenA })).data.user.providerId, serviceId: service.data.id, startsAt: '2032-06-14T15:00:00.000Z', clientName: 'Identity Client', clientEmail: 'victim@example.test', clientPhone: '+5511888888888' } });
   assert.equal(result.response.status, 403);
+});
+
+
+test('authentication rate limit is enforced by the shared PostgreSQL counter', async () => {
+  const statuses = [];
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const result = await request('/auth/login', { method: 'POST', body: { email: `missing-${attempt}@example.test`, password: 'wrong-password' } });
+    statuses.push(result.response.status);
+    if (result.response.status === 429) break;
+  }
+  assert.ok(statuses.includes(429), `expected HTTP 429, received: ${statuses.join(', ')}`);
 });
