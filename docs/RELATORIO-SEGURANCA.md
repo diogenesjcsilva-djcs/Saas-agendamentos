@@ -411,9 +411,9 @@ A rota agora limita a lista a 50 regras, valida dia da semana entre 0 e 6, exige
 - Adicionada a coluna opcional `bookings.client_user_id`, com FK para `users.id` e índice. Reservas antigas e reservas de visitantes permanecem com vínculo nulo; não são automaticamente reivindicadas pelo e-mail.
 - A criação pública continua aceitando visitantes. Quando um token é enviado, ele é validado; somente uma conta cliente pode criar a reserva e o e-mail informado precisa corresponder ao e-mail atual dessa conta.
 - Reservas criadas por cliente autenticado gravam o ID da conta em `client_user_id`.
-- A listagem de reservas do cliente e o cancelamento agora usam `client_user_id`/ID autenticado. O e-mail deixou de ser prova de propriedade.
+- As listagens `/bookings` e `/bookings/my`, o cancelamento e o reagendamento agora usam `client_user_id`/ID autenticado. O e-mail deixou de ser prova de propriedade.
 - Reservas antigas/guest não vinculadas não podem ser consultadas ou canceladas por uma conta criada posteriormente com o mesmo e-mail. O profissional responsável continua podendo gerenciá-las.
-- Testes de integração cobrem tentativa de reivindicar reserva guest por e-mail, listagem isolada por ID de usuário e tentativa de criar reserva usando e-mail de terceiro.
+- Testes de integração cobrem tentativa de reivindicar/cancelar/reagendar reserva guest por e-mail, listagens isoladas por ID de usuário e tentativa de criar reserva usando e-mail de terceiro.
 
 ### 19. Rate limiting compartilhado no PostgreSQL
 - Substituído o mapa em memória por UPSERT atômico em `rate_limit_counters`, com escopos independentes para autenticação, criação de reservas e criação de estabelecimentos.
