@@ -1244,13 +1244,13 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
 
     const rows = await query<Booking>(
       `UPDATE bookings SET status = $1
-       WHERE id = $2 AND status = $6
-         AND (($3 = 'client' AND client_user_id = $7 AND $1 = 'cancelled')
-           OR ($3 = 'provider' AND provider_id = $5
-             AND (($6 = 'pending' AND $1 IN ('confirmed', 'cancelled'))
-               OR ($6 = 'confirmed' AND $1 IN ('completed', 'cancelled')))))
+       WHERE id = $2 AND status = $5
+         AND (($3 = 'client' AND client_user_id = $6 AND $1 = 'cancelled')
+           OR ($3 = 'provider' AND provider_id = $4
+             AND (($5 = 'pending' AND $1 IN ('confirmed', 'cancelled'))
+               OR ($5 = 'confirmed' AND $1 IN ('completed', 'cancelled')))))
        RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes`,
-      [status, req.params.id, user.role, user.email, user.providerId || null, currentStatus, user.userId]
+      [status, req.params.id, user.role, user.providerId || null, currentStatus, user.userId]
     );
     if (rows.length === 0) {
       return res.status(409).json({ error: "O agendamento foi alterado por outra solicitação ou a transição não é permitida." });
