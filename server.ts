@@ -9,6 +9,8 @@ const PORT = 3000;
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
+  // Trust only the single managed ingress proxy in the Vercel deployment.
+  app.set("trust proxy", 1);
 
   // Basic Security Headers Middleware
   app.use((req, res, next) => {

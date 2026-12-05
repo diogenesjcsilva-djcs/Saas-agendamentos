@@ -106,3 +106,9 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
     return res.status(503).json({ error: "Não foi possível validar a sessão no momento." });
   }
 }
+
+/** Allow guest bookings, but validate any token that is supplied. */
+export function optionalAuthMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (!req.headers.authorization) return next();
+  return authMiddleware(req, res, next);
+}

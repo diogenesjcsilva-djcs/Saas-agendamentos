@@ -403,3 +403,29 @@ A rota agora limita a lista a 50 regras, valida dia da semana entre 0 e 6, exige
 **Correção aplicada:** o script agora aborta antes de abrir conexão com o banco, a menos que `CONFIRM_SANITIZE_DATABASE=true` esteja explicitamente definido. A mensagem de erro instrui o operador a conferir `DATABASE_URL` e fazer backup.
 
 **Limitação:** essa variável é uma proteção contra execução acidental, não uma autorização de segurança forte contra alguém que já controla o ambiente. O script ainda deve ser executado somente por operadores autorizados, após revisar o alvo e confirmar o backup. Não executei a sanitização nem testes contra banco real.
+
+
+## Correções da rodada de dezembro de 2026
+
+### 18. Titularidade de agendamentos por identidade autenticada
+- Adicionada a coluna opcional `bookings.client_user_id`, com FK para `users.id` e índice. Reservas antigas e reservas de visitantes permanecem com vínculo nulo; não são automaticamente reivindicadas pelo e-mail.
+- A criação pública continua aceitando visitantes. Quando um token é enviado, ele é validado; somente uma conta cliente pode criar a reserva e o e-mail informado precisa corresponder ao e-mail atual dessa conta.
+- Reservas criadas por cliente autenticado gravam o ID da conta em `client_user_id`.
+- As listagens `/bookings` e `/bookings/my`, o cancelamento e o reagendamento agora usam `client_user_id`/ID autenticado. O e-mail deixou de ser prova de propriedade.
+- Reservas antigas/guest não vinculadas não podem ser consultadas ou canceladas por uma conta criada posteriormente com o mesmo e-mail. O profissional responsável continua podendo gerenciá-las.
+- Testes de integração cobrem tentativa de reivindicar/cancelar/reagendar reserva guest por e-mail, listagens isoladas por ID de usuário e tentativa de criar reserva usando e-mail de terceiro.
+
+
+- **Limite conhecido:** esta rodada não adiciona envio/validação de código por e-mail; o cadastro com senha ainda não prova que a pessoa controla o endereço informado. Isso não permite reivindicar reservas guest nem acessar reservas de outra conta, pois a autorização agora depende de `client_user_id`. Se a aplicação precisar marcar e-mail como verificado ou enviar notificações sensíveis, deve-se implementar um fluxo separado com token de uso único e provedor de e-mail configurado.
+
+### 19. Rate limiting compartilhado no PostgreSQL
+- Substituído o mapa em memória por UPSERT atômico em `rate_limit_counters`, com escopos independentes para autenticação, criação de reservas e criação de estabelecimentos.
+- O identificador do IP é armazenado como hash SHA-256; o endereço IP bruto não é persistido.
+- O contador é compartilhado por todas as instâncias que usam o mesmo PostgreSQL. Falha do armazenamento retorna HTTP 503 (fail closed); excesso retorna HTTP 429 e `Retry-After`.
+- Registros expirados são removidos oportunisticamente. O Express confia somente em um salto de proxy, correspondente ao ingress gerenciado da implantação Vercel; essa configuração deve ser reavaliada se a topologia de hospedagem mudar.
+- Teste de integração envia tentativas repetidas ao login e verifica HTTP 429.
+
+### 20. Migração e operação
+- `npm run db:migrate` cria de forma idempotente a coluna/índice de titularidade e a tabela/índice de rate limiting.
+- **A migração precisa ser aplicada ao banco antes de ativar o novo código**. Esta branch não executou migração em Neon nem acessou dados de produção.
+- As reservas legadas ficam sem titular autenticado até existir um fluxo seguro de verificação/associação. Não foi feita associação automática pelo e-mail.
