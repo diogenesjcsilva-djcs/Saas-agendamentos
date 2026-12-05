@@ -122,7 +122,14 @@ async function runMigration() {
       ALTER TABLE bookings ADD COLUMN IF NOT EXISTS service_location_type TEXT;
     `);
 
-        // 2. Read seed data from db.json
+        // Bind bookings to authenticated client identities; legacy guest rows remain unclaimed.
+    await client.query(`ALTER TABLE bookings ADD COLUMN IF NOT EXISTS client_user_id TEXT REFERENCES users(id) ON DELETE SET NULL`);
+    await client.query(`CREATE INDEX IF NOT EXISTS bookings_client_user_id_idx ON bookings(client_user_id)`);
+
+    // Shared atomic counters for rate limiting across application replicas.
+    await client.query(`CREATE TABLE IF NOT EXISTS rate_limit_counters (key TEXT PRIMARY KEY, window_started_at TIMESTAMPTZ NOT NULL, request_count INTEGER NOT NULL CHECK (request_count > 0))`);
+    await client.query(`CREATE INDEX IF NOT EXISTS rate_limit_counters_window_started_at_idx ON rate_limit_counters(window_started_at)`);
+    // 2. Read seed data from db.json
     const dbPath = path.join(process.cwd(), 'data', 'db.json');
     if (fs.existsSync(dbPath)) {
       console.log('Reading seed data from data/db.json...');
