@@ -191,7 +191,7 @@ test('booking creation validates service-provider ownership and rejects overlap'
   assert.equal(overlap.response.status, 409);
 });
 
-test('booking cancellation is restricted to the owning client or provider', async () => {
+test('booking ownership is bound to authenticated client ID, never a claimed email', async () => {
   const meA = (await request('/auth/me', { token: tokenA })).data.user;
   const meB = (await request('/auth/me', { token: tokenB })).data.user;
   const service = await request('/services', {
@@ -232,7 +232,12 @@ test('booking cancellation is restricted to the owning client or provider', asyn
     body: { email, name: 'Cancellation Test Client', password: 'Client-Integration-Password-2026!' },
   });
   assert.equal(owner.response.status, 201, JSON.stringify(owner.data));
-  const cancel = await request(`/bookings/${booking.data.id}`, {
+  const guestOwnerAttempt = await request(`/bookings/${booking.data.id}`, { method: 'PATCH', token: owner.data.token, body: { status: 'cancelled' } });
+  assert.equal(guestOwnerAttempt.response.status, 409, 'matching email must not claim an anonymous booking');
+
+  const ownedBooking = await request('/bookings', { method: 'POST', token: owner.data.token, body: { providerId: meA.providerId, serviceId: service.data.id, startsAt: '2032-06-14T13:00:00.000Z', clientName: 'Cancellation Test Client', clientEmail: email, clientPhone: '+5511888888888' } });
+  assert.equal(ownedBooking.response.status, 201, JSON.stringify(ownedBooking.data));
+  const cancel = await request(`/bookings/${ownedBooking.data.id}`, {
     method: 'PATCH',
     token: owner.data.token,
     body: { status: 'cancelled' },
@@ -240,11 +245,22 @@ test('booking cancellation is restricted to the owning client or provider', asyn
   assert.equal(cancel.response.status, 200, JSON.stringify(cancel.data));
   assert.equal(cancel.data.status, 'cancelled');
 
-  const reopen = await request(`/bookings/${booking.data.id}`, {
+  const reopen = await request(`/bookings/${ownedBooking.data.id}`, {
     method: 'PATCH',
     token: tokenA,
     body: { status: 'confirmed' },
   });
   assert.equal(reopen.response.status, 409);
   assert.notEqual(meA.providerId, meB.providerId);
+});
+
+
+test('authenticated client cannot book under a different email address', async () => {
+  const email = `identity-${Date.now()}@example.test`;
+  const registered = await request('/auth/register', { method: 'POST', body: { email, name: 'Identity Client', password: 'Client-Integration-Password-2026!' } });
+  assert.equal(registered.response.status, 201);
+  const service = await request('/services', { method: 'POST', token: tokenA, body: { name: 'Identity Service', description: 'test', durationMinutes: 30, bufferMinutes: 0, price: 20 } });
+  assert.equal(service.response.status, 201);
+  const result = await request('/bookings', { method: 'POST', token: registered.data.token, body: { providerId: (await request('/auth/me', { token: tokenA })).data.user.providerId, serviceId: service.data.id, startsAt: '2032-06-14T15:00:00.000Z', clientName: 'Identity Client', clientEmail: 'victim@example.test', clientPhone: '+5511888888888' } });
+  assert.equal(result.response.status, 403);
 });
