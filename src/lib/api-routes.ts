@@ -979,8 +979,8 @@ router.get('/slots', async (req, res) => {
         const slotStartMs = slotStart.getTime();
         const slotEndMs = slotEnd.getTime();
         const requestedBufferMs = Number(service.bufferMinutes) * 60 * 1000;
-        let isAvailable = true;
-        let conflictReason = "";
+        let isAvailable = slotStartMs > Date.now();
+        let conflictReason = isAvailable ? "" : "Horário já passou";
 
         for (const block of blockedRanges) {
           const coreOverlap = slotStartMs < block.realEnd && slotEndMs > block.start;
