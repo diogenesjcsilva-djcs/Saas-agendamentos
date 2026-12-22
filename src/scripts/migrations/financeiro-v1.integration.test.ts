@@ -47,7 +47,8 @@ test('financeiro v1 enforces amount, tenant ownership and duplicate revenue cons
   const otherTenantId = `${suffix}-other`;
   const providerId = `${suffix}-provider`;
   const otherProviderId = `${suffix}-other-provider`;
-  const bookingId = `${suffix}-booking`;\n  const otherBookingId = `${suffix}-other-booking`;
+  const bookingId = `${suffix}-booking`;
+  const otherBookingId = `${suffix}-other-booking`;
 
   try {
     await client.query('INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3), ($4, $5, $6)', [
@@ -98,6 +99,17 @@ test('financeiro v1 enforces amount, tenant ownership and duplicate revenue cons
     );
 
     await expectRejectedInSavepoint(
+      'wrong_booking_owner',
+      () => client!.query(
+        `INSERT INTO transactions
+          (id, tenant_id, type, amount_cents, appointment_id, professional_id, category, incurred_at)
+         VALUES ($1, $2, 'receita', 100, $3, $4, 'teste', NOW())`,
+        [`${suffix}-wrong-booking`, tenantId, otherBookingId, providerId]
+      ),
+      /transactions_appointment_professional_tenant_fkey|foreign key/i
+    );
+
+    await expectRejectedInSavepoint(
       'invalid_amount',
       () => client!.query(
         `INSERT INTO transactions
@@ -107,6 +119,13 @@ test('financeiro v1 enforces amount, tenant ownership and duplicate revenue cons
       ),
       /transactions_amount_cents_check|check constraint/i
     );
+    await client.query('DELETE FROM bookings WHERE id = $1', [bookingId]);
+    const preserved = await client.query(
+      'SELECT id, appointment_id FROM transactions WHERE id = $1',
+      [`${suffix}-revenue-1`]
+    );
+    assert.equal(preserved.rowCount, 1, 'deleting a booking must not delete its financial transaction');
+    assert.equal(preserved.rows[0].appointment_id, null, 'booking deletion should only detach the appointment reference');
   } finally {
     await client.query('ROLLBACK');
   }
