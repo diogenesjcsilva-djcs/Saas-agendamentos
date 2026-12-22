@@ -61,6 +61,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { addCalendarDays, getZonedDateTimeParts } from "../lib/timezone.js";
+import FinanceiroDashboard from "./FinanceiroDashboard.js";
 import Button from "./ui/Button.js";
 import IconButton from "./ui/IconButton.js";
 import Input from "./ui/Input.js";
@@ -82,9 +83,10 @@ interface ProviderDashboardProps {
   onOnboardingComplete?: () => void;
   onProviderUpdate?: (updated: Provider) => void;
   onTenantUpdate?: (updated: Tenant) => void;
+  isTenantAdmin?: boolean;
 }
 
-type TabType = "overview" | "bookings" | "services" | "availability" | "settings";
+type TabType = "overview" | "bookings" | "services" | "availability" | "settings" | "financeiro";
 
 export default function ProviderDashboard({
   provider, 
@@ -92,7 +94,8 @@ export default function ProviderDashboard({
   isNewOnboarding, 
   onOnboardingComplete,
   onProviderUpdate,
-  onTenantUpdate 
+  onTenantUpdate,
+  isTenantAdmin = false
 }: ProviderDashboardProps) {
   const [activeTab, setActiveTab] = useState<TabType>("overview");
 
@@ -692,6 +695,23 @@ export default function ProviderDashboard({
             <Clock className="w-4 h-4 shrink-0" />
             Agenda & Bloqueios
           </Button>
+
+          {isTenantAdmin && (
+            <Button
+              variant="none"
+              size="none"
+              onClick={() => setActiveTab("financeiro")}
+              aria-current={activeTab === "financeiro" ? "page" : undefined}
+              className={`min-h-11 px-4 py-2.5 rounded-xl text-xs font-semibold gap-2.5 justify-start text-left md:w-full whitespace-nowrap shrink-0 ${
+                activeTab === "financeiro"
+                  ? "bg-[var(--tenant-accent)] text-white shadow-md"
+                  : "text-gray-500 hover:text-slate-900 hover:bg-gray-100"
+              }`}
+            >
+              <DollarSign className="w-4 h-4 shrink-0" />
+              Financeiro
+            </Button>
+          )}
 
           <Button
             variant="none"
@@ -1702,6 +1722,8 @@ export default function ProviderDashboard({
             </form>
           </div>
         )}
+
+        {activeTab === "financeiro" && isTenantAdmin && <FinanceiroDashboard />}
       </div>
 
     </div>
