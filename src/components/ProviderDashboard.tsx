@@ -740,32 +740,32 @@ export default function ProviderDashboard({
             </div>
 
             {/* Statistics Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Faturamento Estimado</span>
-                  <DollarSign className="w-5 h-5 text-[var(--tenant-accent)]" />
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Faturamento Estimado</span>
+                  <DollarSign className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
-                <h3 className="text-2xl font-black text-slate-900 font-mono">{formatPrice(totalRevenue)}</h3>
-                <p className="text-3xs text-gray-500">Soma dos agendamentos confirmados/concluídos</p>
+                <h3 className="whitespace-nowrap text-xl font-black tracking-tight text-slate-900 font-mono sm:text-2xl">{formatPrice(totalRevenue)}</h3>
+                <p className="text-3xs leading-relaxed text-gray-500">Soma dos agendamentos confirmados/concluídos</p>
               </Card>
 
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Total de Agendamentos</span>
-                  <Users className="w-5 h-5 text-[var(--tenant-accent)]" />
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Total de Agendamentos</span>
+                  <Users className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{activeBookings.length}</h3>
-                <p className="text-3xs text-gray-500">Volume de clientes agendados ativos</p>
+                <p className="text-3xs leading-relaxed text-gray-500">Volume de clientes agendados ativos</p>
               </Card>
 
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Serviços Oferecidos</span>
-                  <Clock3 className="w-5 h-5 text-[var(--tenant-accent)]" />
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Serviços Oferecidos</span>
+                  <Clock3 className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{services.length}</h3>
-                <p className="text-3xs text-gray-500">Quantidade de modalidades criadas</p>
+                <p className="text-3xs leading-relaxed text-gray-500">Quantidade de modalidades criadas</p>
               </Card>
             </div>
 
