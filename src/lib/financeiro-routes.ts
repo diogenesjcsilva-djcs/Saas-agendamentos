@@ -234,8 +234,12 @@ router.get('/fechamentos-comissao/previa', async (req: AuthenticatedRequest, res
 });
 
 router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Response) => {
-  const { professionalId, periodStart, periodEnd } = req.body ?? {};
+  const { professionalId, periodStart, periodEnd, expectedRevenueTotalCents, expectedCommissionTotalCents } = req.body ?? {};
   if (typeof professionalId !== 'string' || !professionalId.trim() || !validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart) return res.status(400).json({ error: 'Profissional e período válidos são obrigatórios.' });
+  if ((expectedRevenueTotalCents !== undefined && (!Number.isSafeInteger(expectedRevenueTotalCents) || expectedRevenueTotalCents < 0)) ||
+      (expectedCommissionTotalCents !== undefined && (!Number.isSafeInteger(expectedCommissionTotalCents) || expectedCommissionTotalCents < 0))) {
+    return res.status(400).json({ error: 'Totais esperados da prévia são inválidos.' });
+  }
   if ((Date.parse(periodEnd + 'T00:00:00Z') - Date.parse(periodStart + 'T00:00:00Z')) / 86400000 > 366) return res.status(400).json({ error: 'O período não pode ultrapassar 367 dias.' });
 
   const client = await pool.connect();
@@ -262,6 +266,11 @@ router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Resp
     });
     const revenueTotalCents = items.reduce((s, i) => s + i.revenueCents, 0);
     const commissionTotalCents = items.reduce((s, i) => s + i.commissionCents, 0);
+    if ((expectedRevenueTotalCents !== undefined && expectedRevenueTotalCents !== revenueTotalCents) ||
+        (expectedCommissionTotalCents !== undefined && expectedCommissionTotalCents !== commissionTotalCents)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'As receitas ou regras mudaram desde a prévia. Calcule novamente antes de confirmar.' });
+    }
     if (!Number.isSafeInteger(commissionTotalCents) || commissionTotalCents <= 0 || commissionTotalCents > 2147483647 || revenueTotalCents > 2147483647) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'O total de comissão é zero ou excede o limite de um lançamento.' });
