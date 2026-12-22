@@ -10,6 +10,7 @@ export interface AuthenticatedRequest extends Request {
     name: string;
     tenantId?: string;
     providerId?: string;
+    isTenantAdmin?: boolean;
   };
 }
 
@@ -62,10 +63,13 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
       tenantId: string | null;
       providerId: string | null;
       providerTenantId: string | null;
+      providerActive: boolean | null;
+      isTenantAdmin: boolean;
     }>(
       `SELECT u.id AS "userId", u.email, u.name, u.role,
               u.tenant_id AS "tenantId", u.provider_id AS "providerId",
-              p.tenant_id AS "providerTenantId"
+              p.tenant_id AS "providerTenantId", p.active AS "providerActive",
+              COALESCE(u.is_tenant_admin, FALSE) AS "isTenantAdmin"
        FROM users u
        LEFT JOIN providers p ON p.id = u.provider_id
        WHERE u.id = $1
@@ -83,7 +87,7 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
       // users and providers tables. Do not trust tenantId/providerId from JWT.
       if (
         !account.providerId ||
-        !account.providerTenantId ||
+        !account.providerTenantId || account.providerActive === false ||
         account.tenantId !== account.providerTenantId
       ) {
         return res.status(403).json({ error: "Vínculo do profissional inválido." });
@@ -96,7 +100,8 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
       name: account.name,
       role: account.role as 'provider' | 'client',
       tenantId: account.tenantId || undefined,
-      providerId: account.role === 'provider' ? account.providerId || undefined : undefined
+      providerId: account.role === 'provider' ? account.providerId || undefined : undefined,
+      isTenantAdmin: account.role === 'provider' && account.isTenantAdmin === true
     };
     return next();
   } catch (error) {

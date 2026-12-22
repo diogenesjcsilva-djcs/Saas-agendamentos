@@ -6,6 +6,7 @@ import bcrypt from 'bcryptjs';
 import { authMiddleware, AuthenticatedRequest, getJwtSecret } from './auth-middleware.js';
 import { createRateLimiter } from './rate-limiter.js';
 import { optionalAuthMiddleware } from './auth-middleware.js';
+import financeiroRouter from './financeiro-routes.js';
 import { getZonedDateTimeParts, getWeekdayForDate, localDateTimeToUtc, getLocalDayBounds } from './timezone.js';
 import { 
   Tenant, 
@@ -208,7 +209,7 @@ router.post('/tenants', tenantRateLimiter, async (req, res) => {
 
       // 3. Criar Usuário (com hash de senha)
       await client.query(
-        `INSERT INTO users (id, email, password_hash, name, role, tenant_id, provider_id) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO users (id, email, password_hash, name, role, tenant_id, provider_id, is_tenant_admin) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE)`,
         [userId, email.toLowerCase().trim(), passwordHash, ownerName.trim(), 'provider', tenantId, providerId]
       );
 
@@ -269,14 +270,14 @@ router.get('/providers', async (req, res) => {
       providers = await query<Provider>(
         `SELECT id, tenant_id AS "tenantId", category_id AS "categoryId", name, bio, avatar_url AS "avatarUrl",
                 COALESCE(time_zone, 'America/Recife') AS "timeZone"
-         FROM providers WHERE tenant_id = $1`,
+         FROM providers WHERE tenant_id = $1 AND active = TRUE`,
         [tenantId]
       );
     } else {
       providers = await query<Provider>(
         `SELECT id, tenant_id AS "tenantId", category_id AS "categoryId", name, bio, avatar_url AS "avatarUrl",
                 COALESCE(time_zone, 'America/Recife') AS "timeZone"
-         FROM providers`
+         FROM providers WHERE active = TRUE`
       );
     }
     res.json(providers);
@@ -1675,4 +1676,6 @@ router.patch('/bookings/:id/reschedule', authMiddleware, async (req: Authenticat
     client.release();
   }
 });
+router.use('/financeiro', financeiroRouter);
+
 export default router;
