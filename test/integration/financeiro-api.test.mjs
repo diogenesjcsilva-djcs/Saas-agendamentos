@@ -112,6 +112,52 @@ test('commission closure counts only paid revenue, snapshots the applied rate an
   assert.equal(duplicate.response.status, 409);
 });
 
+
+test('commission preview is read-only and rejects stale totals before closing', async () => {
+  const me = (await request('/auth/me', { token: tokenB })).data.user;
+  const todayResult = await db.query("SELECT (NOW() AT TIME ZONE 'America/Recife')::date::text AS today");
+  const today = todayResult.rows[0].today;
+  await db.query('UPDATE providers SET commission_default=10 WHERE id=$1 AND tenant_id=$2', [me.providerId, tenantB.id]);
+  const firstId = 'finance-preview-first-' + Date.now();
+  const secondId = 'finance-preview-second-' + Date.now();
+  await db.query(
+    "INSERT INTO transactions (id,tenant_id,type,amount_cents,status,professional_id,category,incurred_at) VALUES ($1,$2,'receita',10000,'pago',$3,'servico',NOW() - INTERVAL '2 minutes')",
+    [firstId, tenantB.id, me.providerId]
+  );
+  const query = `?professionalId=${encodeURIComponent(me.providerId)}&periodStart=${today}&periodEnd=${today}`;
+  const preview = await request('/financeiro/fechamentos-comissao/previa' + query, { token: tokenB });
+  assert.equal(preview.response.status, 200, JSON.stringify(preview.data));
+  assert.equal(preview.data.revenueCount, 1);
+  assert.equal(Number(preview.data.revenueTotalCents), 10000);
+  assert.equal(Number(preview.data.commissionTotalCents), 1000);
+  const readOnly = await db.query('SELECT COUNT(*)::int AS count FROM commission_closures WHERE tenant_id=$1 AND professional_id=$2', [tenantB.id, me.providerId]);
+  assert.equal(readOnly.rows[0].count, 0);
+
+  await db.query(
+    "INSERT INTO transactions (id,tenant_id,type,amount_cents,status,professional_id,category,incurred_at) VALUES ($1,$2,'receita',5000,'pago',$3,'servico',NOW() - INTERVAL '1 minute')",
+    [secondId, tenantB.id, me.providerId]
+  );
+  const stale = await request('/financeiro/fechamentos-comissao', { method: 'POST', token: tokenB, body: {
+    professionalId: me.providerId, periodStart: today, periodEnd: today,
+    expectedRevenueTotalCents: 10000, expectedCommissionTotalCents: 1000
+  }});
+  assert.equal(stale.response.status, 409);
+  assert.match(stale.data.error, /mudaram desde a prévia/);
+
+  const refreshed = await request('/financeiro/fechamentos-comissao/previa' + query, { token: tokenB });
+  assert.equal(refreshed.response.status, 200, JSON.stringify(refreshed.data));
+  assert.equal(refreshed.data.revenueCount, 2);
+  assert.equal(Number(refreshed.data.revenueTotalCents), 15000);
+  assert.equal(Number(refreshed.data.commissionTotalCents), 1500);
+  const closed = await request('/financeiro/fechamentos-comissao', { method: 'POST', token: tokenB, body: {
+    professionalId: me.providerId, periodStart: today, periodEnd: today,
+    expectedRevenueTotalCents: 15000, expectedCommissionTotalCents: 1500
+  }});
+  assert.equal(closed.response.status, 201, JSON.stringify(closed.data));
+  assert.equal(closed.data.revenueTotalCents, 15000);
+  assert.equal(closed.data.commissionTotalCents, 1500);
+});
+
 test('client accounts cannot access tenant financial administration', async () => {
   const registered = await request('/auth/register', { method: 'POST', body: {
     email: 'finance-client-' + Date.now() + '@example.test', name: 'Finance Client',
