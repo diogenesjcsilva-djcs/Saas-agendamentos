@@ -20,6 +20,21 @@ after(async () => {
   }
 });
 
+async function expectRejectedInSavepoint(
+  label: string,
+  operation: () => Promise<unknown>,
+  pattern: RegExp
+) {
+  assert.ok(client);
+  await client.query(`SAVEPOINT ${label}`);
+  try {
+    await assert.rejects(operation, pattern);
+  } finally {
+    await client.query(`ROLLBACK TO SAVEPOINT ${label}`);
+    await client.query(`RELEASE SAVEPOINT ${label}`);
+  }
+}
+
 test('financeiro v1 enforces money, tenant ownership and duplicate revenue constraints', { skip: shouldSkip }, async () => {
   assert.ok(client);
   await client.query('BEGIN');
@@ -45,7 +60,7 @@ test('financeiro v1 enforces money, tenant ownership and duplicate revenue const
       [bookingId, providerId, tenantId, 'Client test', `${suffix}-client@example.test`, '000', 'completed']
     );
 
-    const insertRevenue = () => client!.query(
+    let revenueSequence = 0;\n    const insertRevenue = () => client!.query(
       `INSERT INTO transactions
         (id, tenant_id, type, amount_cents, status, appointment_id, professional_id, category, incurred_at)
        VALUES ($1, $2, 'receita', 5000, 'pago', $3, $4, 'servico', NOW())`,
