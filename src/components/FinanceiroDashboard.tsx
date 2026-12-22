@@ -211,7 +211,9 @@ export default function FinanceiroDashboard() {
       await createCommissionClosure({
         professionalId: preview.professionalId,
         periodStart: preview.periodStart,
-        periodEnd: preview.periodEnd
+        periodEnd: preview.periodEnd,
+        expectedRevenueTotalCents: Number(preview.revenueTotalCents),
+        expectedCommissionTotalCents: Number(preview.commissionTotalCents)
       });
       setPreview(null);
       await load();
