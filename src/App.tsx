@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { lazy, Suspense, useState, useEffect } from "react";
 import { Tenant, Provider } from "./types";
 import { getTenants, getProviders, login, register, getMe, getTenantBySlug, createTenant } from "./lib/api.js";
-import ClientPortal from "./components/ClientPortal.js";
-import ProviderDashboard from "./components/ProviderDashboard.js";
+const ClientPortal = lazy(() => import("./components/ClientPortal.js"));
+const ProviderDashboard = lazy(() => import("./components/ProviderDashboard.js"));
 import { getTenantThemeVars } from "./theme/tenant.js";
 import {
   LogIn,
@@ -863,7 +863,8 @@ export default function App() {
                    do cliente le --tenant-accent* em vez de nomear uma cor. */
                 style={getTenantThemeVars(selectedTenant.themeColor)}
               >
-                <ClientPortal 
+                <Suspense fallback={<div className="flex min-h-[320px] items-center justify-center"><Spinner size="lg" tone="brand" /></div>}>
+                  <ClientPortal 
                   tenant={selectedTenant} 
                   selectedProvider={selectedProvider}
                   currentUser={currentUser}
@@ -882,7 +883,8 @@ export default function App() {
                   handleLogin={handleLogin}
                   handleRegister={handleRegister}
                   onNavigateHome={() => navigateTo("/")}
-                />
+                  />
+                </Suspense>
               </motion.div>
             ) : viewMode === "provider" && selectedProvider ? (
               <motion.div
@@ -895,7 +897,8 @@ export default function App() {
                    portal do cliente — um escopo por vez, no elemento que o abre. */
                 style={getTenantThemeVars(selectedTenant?.themeColor)}
               >
-                <ProviderDashboard 
+                <Suspense fallback={<div className="flex min-h-[320px] items-center justify-center"><Spinner size="lg" tone="brand" /></div>}>
+                  <ProviderDashboard 
                   provider={selectedProvider} 
                   tenant={selectedTenant}
                   isNewOnboarding={isNewProviderOnboarding}
@@ -914,7 +917,8 @@ export default function App() {
                     setSelectedTenant(updated);
                     setTenants(prev => prev.map(t => t.id === updated.id ? updated : t));
                   }}
-                />
+                  />
+                </Suspense>
               </motion.div>
             ) : (
               <div className="text-center py-20 text-gray-500 text-xs">
