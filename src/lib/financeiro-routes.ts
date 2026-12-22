@@ -40,7 +40,6 @@ router.post('/profissionais', async (req: AuthenticatedRequest, res: Response) =
   const b = req.body ?? {};
   if (typeof b.name !== 'string' || !b.name.trim() || b.name.trim().length > 120 || !validEmail(b.email) ||
       (b.bio != null && (typeof b.bio !== 'string' || b.bio.length > 2000)) ||
-      (b.avatarUrl != null && (typeof b.avatarUrl !== 'string' || b.avatarUrl.length > 1000)) ||
       (b.categoryId != null && (typeof b.categoryId !== 'string' || !b.categoryId.trim())) ||
       (b.serviceLocationType !== undefined && !['own_space', 'at_client', 'both'].includes(b.serviceLocationType)) ||
       (b.timeZone !== undefined && !validZone(b.timeZone)) ||
@@ -49,8 +48,8 @@ router.post('/profissionais', async (req: AuthenticatedRequest, res: Response) =
   }
   try {
     const result = await pool.query(
-      'INSERT INTO providers (id, tenant_id, category_id, name, email, bio, avatar_url, service_location_type, time_zone, commission_default, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,TRUE) RETURNING ' + professionalColumns,
-      ['provider-' + randomUUID(), req.user!.tenantId, b.categoryId || null, b.name.trim(), b.email.trim().toLowerCase(), b.bio?.trim() || '', b.avatarUrl || null, b.serviceLocationType || 'own_space', b.timeZone || 'America/Recife', b.commissionDefault ?? 0]
+      'INSERT INTO providers (id, tenant_id, category_id, name, email, bio, service_location_type, time_zone, commission_default, active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING ' + professionalColumns,
+      ['provider-' + randomUUID(), req.user!.tenantId, b.categoryId || null, b.name.trim(), b.email.trim().toLowerCase(), b.bio?.trim() || '', b.serviceLocationType || 'own_space', b.timeZone || 'America/Recife', b.commissionDefault ?? 0]
     );
     res.status(201).json({ ...result.rows[0], commissionDefault: Number(result.rows[0].commissionDefault) });
   } catch (error) {

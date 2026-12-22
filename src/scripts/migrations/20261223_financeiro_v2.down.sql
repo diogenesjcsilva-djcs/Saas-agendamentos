@@ -1,3 +1,10 @@
+-- Refuse rollback after closures exist: removing their audit items would destroy rate snapshots.
+DO $ BEGIN
+  IF EXISTS (SELECT 1 FROM commission_closures) THEN
+    RAISE EXCEPTION 'Cannot rollback financeiro v2 while commission closures exist; export and reconcile the audit history first.';
+  END IF;
+END $;
+
 -- Generated commission expenses are intentionally retained on rollback.
 DROP TABLE IF EXISTS commission_closure_items;
 DROP TABLE IF EXISTS commission_closures;

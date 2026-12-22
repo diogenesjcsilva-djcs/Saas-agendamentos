@@ -17,8 +17,8 @@ test('financeiro v2 has admin and auditable commission closure schema', { skip }
   const admin = await client.query(`SELECT column_name FROM information_schema.columns
     WHERE table_schema='public' AND table_name='users' AND column_name='is_tenant_admin'`);
   assert.equal(admin.rowCount, 1);
-  const unique = await client.query(`SELECT indexname FROM pg_indexes
-    WHERE schemaname='public' AND tablename='commission_closure_items'
-      AND indexdef ILIKE '%UNIQUE%revenue_transaction_id%'`);
-  assert.equal(unique.rowCount, 1);
+  const unique = await client.query(`SELECT COUNT(*)::int AS count FROM pg_constraint
+    WHERE conrelid='public.commission_closure_items'::regclass
+      AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (revenue_transaction_id)'`);
+  assert.equal(unique.rows[0].count, 1);
 });
