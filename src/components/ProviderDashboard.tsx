@@ -60,6 +60,7 @@ import {
   Store
 } from "lucide-react";
 import { motion } from "motion/react";
+import { addCalendarDays, getZonedDateTimeParts } from "../lib/timezone.js";
 import Button from "./ui/Button.js";
 import IconButton from "./ui/IconButton.js";
 import Input from "./ui/Input.js";
@@ -472,28 +473,41 @@ export default function ProviderDashboard({
     };
   });
 
-  // Group booking trend by day for AreaChart
+  // Group bookings by provider-local calendar day (not UTC/server-local day).
+  const providerTimeZone = provider.timeZone || "America/Recife";
   const bookingTrendMap: Record<string, { date: string, count: number, faturamento: number }> = {};
-  
-  // Initialize last 7 days including today
+  const todayInProviderZone = getZonedDateTimeParts(new Date(), providerTimeZone).date;
+
   for (let i = 6; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
-    const label = d.toLocaleDateString("pt-BR", { day: "numeric", month: "short" });
+    const dateStr = addCalendarDays(todayInProviderZone, -i);
+    const [year, month, day] = dateStr.split("-").map(Number);
+    const label = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "UTC",
+      day: "numeric",
+      month: "short"
+    }).format(new Date(Date.UTC(year, month - 1, day)));
     bookingTrendMap[dateStr] = { date: label, count: 0, faturamento: 0 };
   }
 
   activeBookings.forEach(b => {
-    const datePart = b.startsAt.substring(0, 10);
-    if (bookingTrendMap[datePart]) {
+    const bookingDate = getZonedDateTimeParts(new Date(b.startsAt), providerTimeZone).date;
+    if (bookingTrendMap[bookingDate]) {
       const s = services.find(serv => serv.id === b.serviceId);
-      bookingTrendMap[datePart].count += 1;
-      bookingTrendMap[datePart].faturamento += s ? s.price : 0;
+      bookingTrendMap[bookingDate].count += 1;
+      bookingTrendMap[bookingDate].faturamento += s ? s.price : 0;
     }
   });
 
   const bookingTrendData = Object.values(bookingTrendMap);
+
+  // Upcoming means pending/confirmed appointments strictly after the current instant.
+  const upcomingBookings = activeBookings
+    .filter(b =>
+      (b.status === "pending" || b.status === "confirmed") &&
+      Number.isFinite(Date.parse(b.startsAt)) &&
+      Date.parse(b.startsAt) > Date.now()
+    )
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 
   // Filtered Bookings for the Bookings Tab
   const filteredBookings = bookings.filter(b => {
@@ -726,32 +740,32 @@ export default function ProviderDashboard({
             </div>
 
             {/* Statistics Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Faturamento Estimado</span>
-                  <DollarSign className="w-5 h-5 text-[var(--tenant-accent)]" />
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Faturamento Estimado</span>
+                  <DollarSign className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
-                <h3 className="text-2xl font-black text-slate-900 font-mono">{formatPrice(totalRevenue)}</h3>
-                <p className="text-3xs text-gray-500">Soma dos agendamentos confirmados/concluídos</p>
+                <h3 className="whitespace-nowrap text-xl font-black tracking-tight text-slate-900 font-mono sm:text-2xl">{formatPrice(totalRevenue)}</h3>
+                <p className="text-3xs leading-relaxed text-gray-500">Soma dos agendamentos confirmados/concluídos</p>
               </Card>
 
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Total de Agendamentos</span>
-                  <Users className="w-5 h-5 text-[var(--tenant-accent)]" />
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Total de Agendamentos</span>
+                  <Users className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{activeBookings.length}</h3>
-                <p className="text-3xs text-gray-500">Volume de clientes agendados ativos</p>
+                <p className="text-3xs leading-relaxed text-gray-500">Volume de clientes agendados ativos</p>
               </Card>
 
-              <Card elevation="none" padding="md" className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-xs text-gray-500 font-medium">Serviços Oferecidos</span>
-                  <Clock3 className="w-5 h-5 text-[var(--tenant-accent)]" />
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Serviços Oferecidos</span>
+                  <Clock3 className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{services.length}</h3>
-                <p className="text-3xs text-gray-500">Quantidade de modalidades criadas</p>
+                <p className="text-3xs leading-relaxed text-gray-500">Quantidade de modalidades criadas</p>
               </Card>
             </div>
 
@@ -778,11 +792,11 @@ export default function ProviderDashboard({
             {/* Quick Upcoming Appointments List */}
             <Card padding="lg" elevation="none" className="space-y-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Agendamentos Próximos</h4>
-              {activeBookings.length === 0 ? (
-                <EmptyState size="xs" bordered={false}>Nenhum agendamento ativo registrado.</EmptyState>
+              {upcomingBookings.length === 0 ? (
+                <EmptyState size="xs" bordered={false}>Nenhum agendamento futuro confirmado ou pendente.</EmptyState>
               ) : (
                 <div className="space-y-3">
-                  {activeBookings.slice(0, 3).map(b => {
+                  {upcomingBookings.slice(0, 3).map(b => {
                     const serv = services.find(s => s.id === b.serviceId);
                     const bDate = new Date(b.startsAt);
                     return (
