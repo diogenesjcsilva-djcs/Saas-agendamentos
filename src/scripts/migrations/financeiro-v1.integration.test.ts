@@ -47,7 +47,7 @@ test('financeiro v1 enforces amount, tenant ownership and duplicate revenue cons
   const otherTenantId = `${suffix}-other`;
   const providerId = `${suffix}-provider`;
   const otherProviderId = `${suffix}-other-provider`;
-  const bookingId = `${suffix}-booking`;
+  const bookingId = `${suffix}-booking`;\n  const otherBookingId = `${suffix}-other-booking`;
 
   try {
     await client.query('INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3), ($4, $5, $6)', [
@@ -62,6 +62,13 @@ test('financeiro v1 enforces amount, tenant ownership and duplicate revenue cons
         (id, provider_id, tenant_id, starts_at, ends_at, client_name, client_email, client_phone, status)
        VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 minutes', $4, $5, $6, $7)`,
       [bookingId, providerId, tenantId, 'Client test', `${suffix}-client@example.test`, '000', 'completed']
+    );
+
+    await client.query(
+      `INSERT INTO bookings
+        (id, provider_id, tenant_id, starts_at, ends_at, client_name, client_email, client_phone, status)
+       VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 minutes', $4, $5, $6, $7)`,
+      [otherBookingId, otherProviderId, otherTenantId, 'Other client', `other-${suffix}@example.test`, '000', 'completed']
     );
 
     let revenueSequence = 0;
