@@ -40,6 +40,7 @@ router.post('/profissionais', async (req: AuthenticatedRequest, res: Response) =
   const b = req.body ?? {};
   if (typeof b.name !== 'string' || !b.name.trim() || b.name.trim().length > 120 || !validEmail(b.email) ||
       (b.bio != null && (typeof b.bio !== 'string' || b.bio.length > 2000)) ||
+      (b.avatarUrl != null && (typeof b.avatarUrl !== 'string' || b.avatarUrl.length > 1000)) ||
       (b.categoryId != null && (typeof b.categoryId !== 'string' || !b.categoryId.trim())) ||
       (b.serviceLocationType !== undefined && !['own_space', 'at_client', 'both'].includes(b.serviceLocationType)) ||
       (b.timeZone !== undefined && !validZone(b.timeZone)) ||
