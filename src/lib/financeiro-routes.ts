@@ -71,7 +71,7 @@ router.patch('/profissionais/:id', async (req: AuthenticatedRequest, res: Respon
     commissionDefault: validPercent,
     active: v => typeof v === 'boolean'
   };
-  const columns: Record<string, string> = { name: 'name', email: 'email', bio: 'bio', categoryId: 'category_id', serviceLocationType: 'service_location_type', timeZone: 'time_zone', commissionDefault: 'commission_default', active: 'active' };
+  const columns: Record<string, string> = { name: 'name', email: 'email', bio: 'bio', avatarUrl: 'avatar_url', categoryId: 'category_id', serviceLocationType: 'service_location_type', timeZone: 'time_zone', commissionDefault: 'commission_default', active: 'active' };
   const entries = Object.entries(b).filter(([key]) => key in columns);
   if (!entries.length || entries.some(([key, value]) => !definitions[key](value))) return res.status(400).json({ error: 'Campos de atualização inválidos.' });
   try {
