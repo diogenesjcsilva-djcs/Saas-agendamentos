@@ -18,9 +18,12 @@ const dateBR = (date: string) => {
   const [year, month, day] = date.slice(0, 10).split("-");
   return year && month && day ? `${day}/${month}/${year}` : date;
 };
-const todayLocal = () => {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+const todayInZone = (timeZone = "America/Recife") => {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find(item => item.type === type)?.value || "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 };
 
 export default function FinanceiroDashboard() {
@@ -44,6 +47,7 @@ export default function FinanceiroDashboard() {
 
   const activeProfessionals = useMemo(() => professionals.filter(p => p.active), [professionals]);
   const selected = activeProfessionals.find(p => p.id === selectedProfessional) || activeProfessionals[0];
+  const professionalToday = todayInZone(selected?.timeZone || "America/Recife");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -277,7 +281,7 @@ export default function FinanceiroDashboard() {
         <form onSubmit={addRule} className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_160px_180px_auto] sm:items-end">
           <label className="space-y-1 text-sm font-medium text-slate-700">Profissional<select required value={selectedProfessional} onChange={e => setSelectedProfessional(e.target.value)} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3"><option value="">Selecione</option>{activeProfessionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <label className="space-y-1 text-sm font-medium text-slate-700">Percentual (%)<input required type="number" min="0" max="100" step="0.01" value={rulePercentage} onChange={e => setRulePercentage(e.target.value)} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
-          <label className="space-y-1 text-sm font-medium text-slate-700">Vigência a partir de<input required type="date" min={todayLocal()} value={ruleDate} onChange={e => setRuleDate(e.target.value)} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">Vigência a partir de<input required type="date" min={professionalToday} value={ruleDate} onChange={e => setRuleDate(e.target.value)} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
           <button disabled={saving || !selectedProfessional} className="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Adicionar regra</button>
         </form>
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">{rules.filter(r => !selectedProfessional || r.professionalId === selectedProfessional).map(rule => {
@@ -290,7 +294,7 @@ export default function FinanceiroDashboard() {
         <div><h2 className="text-lg font-bold text-slate-900">Fechamento de comissão</h2><p className="text-sm text-slate-500">A prévia considera somente receitas pagas e respeita o fuso horário do profissional.</p></div>
         <form onSubmit={calculatePreview} className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3 sm:items-end">
           <label className="space-y-1 text-sm font-medium text-slate-700">Profissional<select required value={selectedProfessional} onChange={e => { setSelectedProfessional(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3"><option value="">Selecione</option>{activeProfessionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label className="space-y-1 text-sm font-medium text-slate-700">Início do período<input required type="date" max={todayLocal()} value={periodStart} onChange={e => { setPeriodStart(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">Início do período<input required type="date" max={professionalToday} value={periodStart} onChange={e => { setPeriodStart(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
           <label className="space-y-1 text-sm font-medium text-slate-700">Fim do período<input required type="date" max={todayLocal()} min={periodStart || undefined} value={periodEnd} onChange={e => { setPeriodEnd(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
           <div className="sm:col-span-3 flex justify-end"><button disabled={saving || !selectedProfessional} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-50"><Calculator className="h-4 w-4" /> {saving ? "Calculando..." : "Calcular prévia"}</button></div>
         </form>
