@@ -5,6 +5,7 @@
 
 import Card from "./ui/Card.js";
 import EmptyState from "./ui/EmptyState.js";
+import { getTenantPalette } from "../theme/tenant.js";
 import {
   Area,
   AreaChart,
@@ -32,7 +33,7 @@ interface TrendData {
 interface ProviderDashboardChartsProps {
   revenueData: RevenueData[];
   trendData: TrendData[];
-  accentColor: string;
+  themeColor?: string;
 }
 
 const CHART_GRID = "#e5e7eb";
@@ -43,8 +44,10 @@ const CHART_TOOLTIP = { backgroundColor: "#ffffff", border: "1px solid #e5e7eb" 
 export default function ProviderDashboardCharts({
   revenueData,
   trendData,
-  accentColor
+  themeColor
 }: ProviderDashboardChartsProps) {
+  const accentColor = getTenantPalette(themeColor).accent;
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <Card padding="lg" elevation="none" className="space-y-4">
