@@ -9,7 +9,7 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test:timezone": "tsx --test src/lib/timezone.test.ts",
+    "test:timezone": "tsx --test src/lib/timezone.test.ts",\n    "test:financeiro": "tsx --test src/scripts/migrations/financeiro-v1.integration.test.ts",\n    "db:migrate:financeiro": "tsx src/scripts/run-migration.ts up",\n    "db:rollback:financeiro": "tsx src/scripts/run-migration.ts down",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:sanitize": "tsx src/scripts/sanitize.ts"
   },
