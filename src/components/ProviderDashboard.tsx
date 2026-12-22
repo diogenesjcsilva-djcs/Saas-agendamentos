@@ -771,7 +771,7 @@ export default function ProviderDashboard({
               <DashboardCharts
                 revenueData={revenueByServiceData}
                 trendData={bookingTrendData}
-                accentColor={getComputedStyle(document.documentElement).getPropertyValue("--tenant-accent").trim() || "#4f46e5"}
+                themeColor={tenant?.themeColor}
               />
             </Suspense>
 
