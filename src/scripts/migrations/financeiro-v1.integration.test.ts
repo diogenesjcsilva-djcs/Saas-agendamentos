@@ -14,10 +14,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (client) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    await client.end();
-  }
+  if (client) await client.end();
 });
 
 async function expectRejectedInSavepoint(
@@ -35,12 +32,17 @@ async function expectRejectedInSavepoint(
   }
 }
 
-test('financeiro v1 enforces money, tenant ownership and duplicate revenue constraints', { skip: shouldSkip }, async () => {
+test('financeiro v1 enforces amount, tenant ownership and duplicate revenue constraints', { skip: shouldSkip }, async () => {
   assert.ok(client);
-  await client.query('BEGIN');
-  await client.query('SAVEPOINT financeiro_v1_test');
+  const schema = await client.query(
+    `SELECT to_regclass('public.transactions') AS transactions,
+            to_regclass('public.commission_rules') AS commission_rules`
+  );
+  assert.ok(schema.rows[0].transactions, 'apply the financeiro v1 migration before running this test');
+  assert.ok(schema.rows[0].commission_rules, 'apply the financeiro v1 migration before running this test');
 
-  const suffix = `test-${Date.now()}`;
+  await client.query('BEGIN');
+  const suffix = `finance-test-${Date.now()}`;
   const tenantId = `${suffix}-tenant`;
   const otherTenantId = `${suffix}-other`;
   const providerId = `${suffix}-provider`;
@@ -56,22 +58,30 @@ test('financeiro v1 enforces money, tenant ownership and duplicate revenue const
       otherProviderId, otherTenantId, 'Other provider', `other-${suffix}@example.test`
     ]);
     await client.query(
-      'INSERT INTO bookings (id, provider_id, tenant_id, starts_at, ends_at, client_name, client_email, client_phone, status) VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL \'30 minutes\', $4, $5, $6, $7)',
+      `INSERT INTO bookings
+        (id, provider_id, tenant_id, starts_at, ends_at, client_name, client_email, client_phone, status)
+       VALUES ($1, $2, $3, NOW(), NOW() + INTERVAL '30 minutes', $4, $5, $6, $7)`,
       [bookingId, providerId, tenantId, 'Client test', `${suffix}-client@example.test`, '000', 'completed']
     );
 
-    let revenueSequence = 0;\n    const insertRevenue = () => client!.query(
+    let revenueSequence = 0;
+    const insertRevenue = () => client!.query(
       `INSERT INTO transactions
         (id, tenant_id, type, amount_cents, status, appointment_id, professional_id, category, incurred_at)
        VALUES ($1, $2, 'receita', 5000, 'pago', $3, $4, 'servico', NOW())`,
-      [`${suffix}-revenue`, tenantId, bookingId, providerId]
+      [`${suffix}-revenue-${++revenueSequence}`, tenantId, bookingId, providerId]
     );
 
     await insertRevenue();
-    await assert.rejects(insertRevenue, /transactions_one_revenue_per_appointment_uidx|duplicate key/i);
+    await expectRejectedInSavepoint(
+      'duplicate_revenue',
+      insertRevenue,
+      /transactions_one_revenue_per_appointment_uidx|duplicate key/i
+    );
 
-    await assert.rejects(
-      client.query(
+    await expectRejectedInSavepoint(
+      'wrong_tenant',
+      () => client!.query(
         `INSERT INTO transactions
           (id, tenant_id, type, amount_cents, professional_id, category, incurred_at)
          VALUES ($1, $2, 'despesa', 100, $3, 'teste', NOW())`,
@@ -80,8 +90,9 @@ test('financeiro v1 enforces money, tenant ownership and duplicate revenue const
       /transactions_professional_tenant_fkey|foreign key/i
     );
 
-    await assert.rejects(
-      client.query(
+    await expectRejectedInSavepoint(
+      'invalid_amount',
+      () => client!.query(
         `INSERT INTO transactions
           (id, tenant_id, type, amount_cents, professional_id, category, incurred_at)
          VALUES ($1, $2, 'despesa', 0, $3, 'teste', NOW())`,
@@ -90,8 +101,6 @@ test('financeiro v1 enforces money, tenant ownership and duplicate revenue const
       /transactions_amount_cents_check|check constraint/i
     );
   } finally {
-    await client.query('ROLLBACK TO SAVEPOINT financeiro_v1_test');
-    await client.query('RELEASE SAVEPOINT financeiro_v1_test');
     await client.query('ROLLBACK');
   }
 });
