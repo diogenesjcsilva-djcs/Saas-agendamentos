@@ -51,6 +51,8 @@ jobs:
       NODE_ENV: production
       DATABASE_URL: postgres://scheduler_test:scheduler_test_only@localhost:5432/scheduler_test
       DATABASE_SSL: "false"
+      TEST_DATABASE_URL: postgres://scheduler_test:scheduler_test_only@localhost:5432/scheduler_test
+      TEST_DATABASE_SSL: "false"
       JWT_SECRET: integration-test-secret-at-least-32-characters-long
       PORT: 3000
     steps:
@@ -67,6 +69,10 @@ jobs:
         run: npm run build
       - name: Create schema in isolated PostgreSQL
         run: npm run db:migrate
+      - name: Apply financeiro v1 migration in isolated PostgreSQL
+        run: npm run db:migrate:financeiro
+      - name: Verify financeiro constraints in isolated PostgreSQL
+        run: npm run test:financeiro
       - name: Start application
         run: |
           npm start > /tmp/scheduler-server.log 2>&1 &

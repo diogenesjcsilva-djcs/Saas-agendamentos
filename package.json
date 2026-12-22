@@ -10,6 +10,9 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:timezone": "tsx --test src/lib/timezone.test.ts",
+    "test:financeiro": "tsx --test src/scripts/migrations/financeiro-v1.integration.test.ts",
+    "db:migrate:financeiro": "tsx src/scripts/run-migration.ts up",
+    "db:rollback:financeiro": "tsx src/scripts/run-migration.ts down",
     "db:migrate": "tsx src/scripts/migrate.ts",
     "db:sanitize": "tsx src/scripts/sanitize.ts"
   },
