@@ -63,6 +63,7 @@ router.patch('/profissionais/:id', async (req: AuthenticatedRequest, res: Respon
   const definitions: Record<string, (v: unknown) => boolean> = {
     name: v => typeof v === 'string' && !!v.trim() && v.length <= 120,
     email: validEmail,
+    avatarUrl: v => v === null || (typeof v === 'string' && v.length <= 1000),
     bio: v => typeof v === 'string' && v.length <= 2000,
     categoryId: v => v === null || (typeof v === 'string' && !!v.trim()),
     serviceLocationType: v => ['own_space', 'at_client', 'both'].includes(String(v)),
@@ -74,13 +75,17 @@ router.patch('/profissionais/:id', async (req: AuthenticatedRequest, res: Respon
   const entries = Object.entries(b).filter(([key]) => key in columns);
   if (!entries.length || entries.some(([key, value]) => !definitions[key](value))) return res.status(400).json({ error: 'Campos de atualização inválidos.' });
   try {
+    if (entries.some(([key]) => key === 'email')) {
+      const linkedUser = await pool.query('SELECT 1 FROM users WHERE provider_id=$1 AND tenant_id=$2 LIMIT 1', [req.params.id, req.user!.tenantId]);
+      if (linkedUser.rowCount) return res.status(409).json({ error: 'O e-mail da conta vinculada deve ser alterado nas configurações de acesso.' });
+    }
     if (entries.some(([key, value]) => key === 'active' && value === false)) {
       const owner = await pool.query('SELECT 1 FROM users WHERE provider_id=$1 AND tenant_id=$2 AND is_tenant_admin=TRUE LIMIT 1', [req.params.id, req.user!.tenantId]);
       if (owner.rowCount) return res.status(409).json({ error: 'O profissional vinculado ao administrador principal não pode ser desativado.' });
     }
     const values: unknown[] = [req.params.id, req.user!.tenantId];
     const assignments = entries.map(([key, value], i) => {
-      values.push(key === 'name' || key === 'email' ? String(value).trim().toLowerCase() : value);
+      values.push(key === 'email' ? String(value).trim().toLowerCase() : key === 'name' ? String(value).trim() : value);
       return columns[key] + '=$' + (i + 3);
     });
     const result = await pool.query('UPDATE providers SET ' + assignments.join(', ') + ' WHERE id=$1 AND tenant_id=$2 RETURNING ' + professionalColumns, values);
