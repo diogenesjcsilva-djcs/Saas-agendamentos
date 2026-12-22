@@ -126,7 +126,7 @@ router.post('/regras-comissao', async (req: AuthenticatedRequest, res: Response)
   const { professionalId, percentage, effectiveFrom } = req.body ?? {};
   if (typeof professionalId !== 'string' || !professionalId.trim() || !validPercent(percentage) || !validDate(effectiveFrom)) return res.status(400).json({ error: 'Profissional, percentual ou vigência inválidos.' });
   try {
-    const p = await pool.query('SELECT to_char((NOW() AT TIME ZONE COALESCE(time_zone, \'America/Recife\'))::date, $YYYY-MM-DD$) AS today FROM providers WHERE id=$1 AND tenant_id=$2 AND active=TRUE', [professionalId, req.user!.tenantId]);
+    const p = await pool.query('SELECT ((NOW() AT TIME ZONE COALESCE(time_zone, \'America/Recife\'))::date)::text AS today FROM providers WHERE id=$1 AND tenant_id=$2 AND active=TRUE', [professionalId, req.user!.tenantId]);
     if (!p.rowCount) return res.status(404).json({ error: 'Profissional ativo não encontrado.' });
     if (effectiveFrom < String(p.rows[0].today).slice(0, 10)) return res.status(400).json({ error: 'A vigência não pode ser retroativa.' });
     const result = await pool.query('INSERT INTO commission_rules (id,tenant_id,professional_id,percentage,effective_from) VALUES ($1,$2,$3,$4,$5) RETURNING id, professional_id AS "professionalId", percentage, effective_from AS "effectiveFrom", created_at AS "createdAt"', ['commission-rule-' + randomUUID(), req.user!.tenantId, professionalId, percentage, effectiveFrom]);
@@ -192,7 +192,7 @@ router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Resp
   try {
     await client.query('BEGIN');
     await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['commission-close:' + req.user!.tenantId + ':' + professionalId]);
-    const p = await client.query('SELECT id, time_zone, commission_default, active, to_char((NOW() AT TIME ZONE COALESCE(time_zone, \'America/Recife\'))::date, $YYYY-MM-DD$) AS today FROM providers WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [professionalId, req.user!.tenantId]);
+    const p = await client.query('SELECT id, time_zone, commission_default, active, ((NOW() AT TIME ZONE COALESCE(time_zone, \'America/Recife\'))::date)::text AS today FROM providers WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [professionalId, req.user!.tenantId]);
     if (!p.rowCount || !p.rows[0].active) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Profissional ativo não encontrado.' }); }
     const zone = p.rows[0].time_zone || 'America/Recife';
     if (periodEnd > String(p.rows[0].today).slice(0, 10)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'O fechamento não pode incluir datas futuras.' }); }
