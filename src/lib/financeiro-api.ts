@@ -82,5 +82,5 @@ export const previewCommissionClosure = (data: { professionalId: string; periodS
   const query = new URLSearchParams(data).toString();
   return request<CommissionPreview>(`/fechamentos-comissao/previa?${query}`);
 };
-export const createCommissionClosure = (data: { professionalId: string; periodStart: string; periodEnd: string }) =>
+export const createCommissionClosure = (data: { professionalId: string; periodStart: string; periodEnd: string; expectedRevenueTotalCents: number; expectedCommissionTotalCents: number }) =>
   request<CommissionClosure>("/fechamentos-comissao", { method: "POST", body: JSON.stringify(data) });
