@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from "react";
+import React, { lazy, Suspense, useState, useEffect } from "react";
 import { 
   Provider, 
   Service, 
@@ -27,20 +27,6 @@ import {
   updateBookingStatus,
   updateProviderSettings
 } from "../lib/api";
-import { 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  ResponsiveContainer, 
-  AreaChart, 
-  Area, 
-  PieChart, 
-  Pie, 
-  Cell 
-} from "recharts";
 import { 
   Calendar as CalendarIcon, 
   Clock, 
@@ -86,7 +72,7 @@ import Badge from "./ui/Badge.js";
 import EmptyState from "./ui/EmptyState.js";
 import Modal from "./ui/Modal.js";
 import Spinner from "./ui/Spinner.js";
-import { getTenantPalette } from "../theme/tenant.js";
+const DashboardCharts = lazy(() => import("./ProviderDashboardCharts.js"));
 
 interface ProviderDashboardProps {
   provider: Provider;
@@ -99,15 +85,6 @@ interface ProviderDashboardProps {
 
 type TabType = "overview" | "bookings" | "services" | "availability" | "settings";
 
-/* Graficos no mundo claro. A grade e os eixos sao neutros e fixos; a primeira
-   serie lê a cor do estabelecimento e a segunda fica num cinza, para as duas
-   linhas continuarem distinguiveis em qualquer paleta. O Recharts recebe
-   valores de cor, nao custom properties, por isso `theme/tenant` e lido aqui. */
-const CHART_GRID = "#e5e7eb"; // gray-200
-const CHART_AXIS = "#9ca3af"; // gray-400
-const CHART_SERIES_SECONDARY = "#64748b"; // slate-500
-const CHART_TOOLTIP = { backgroundColor: "#ffffff", border: "1px solid #e5e7eb" };
-
 export default function ProviderDashboard({
   provider, 
   tenant, 
@@ -118,9 +95,6 @@ export default function ProviderDashboard({
 }: ProviderDashboardProps) {
   const [activeTab, setActiveTab] = useState<TabType>("overview");
 
-  // Cor do estabelecimento resolvida em valor, para os graficos do Recharts.
-  const palette = getTenantPalette(tenant?.themeColor);
-  
   // Dynamic Data
   const [services, setServices] = useState<Service[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
@@ -781,45 +755,25 @@ export default function ProviderDashboard({
               </Card>
             </div>
 
-            {/* Recharts Graphs Row */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Service revenue distribution */}
-              <Card padding="lg" elevation="none" className="space-y-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Faturamento por Categoria</h4>
-                {revenueByServiceData.length === 0 ? (
-                  <EmptyState size="xs" bordered={false}>Crie serviços para popular o gráfico.</EmptyState>
-                ) : (
-                  <div className="h-64 text-2xs">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={revenueByServiceData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                        <XAxis dataKey="name" stroke={CHART_AXIS} />
-                        <YAxis stroke={CHART_AXIS} />
-                        <Tooltip contentStyle={CHART_TOOLTIP} labelStyle={{ color: "#111827" }} />
-                        <Bar dataKey="Faturamento (R$)" fill={palette.accent} radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </Card>
-
-              {/* Faturamento Trend over 7 days */}
-              <Card padding="lg" elevation="none" className="space-y-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Agendamentos nos Últimos 7 Dias</h4>
-                <div className="h-64 text-2xs">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={bookingTrendData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID} />
-                      <XAxis dataKey="date" stroke={CHART_AXIS} />
-                      <YAxis stroke={CHART_AXIS} />
-                      <Tooltip contentStyle={CHART_TOOLTIP} labelStyle={{ color: "#111827" }} />
-                      <Area type="monotone" dataKey="Faturamento (R$)" stroke={palette.accent} fill={palette.accent} fillOpacity={0.1} />
-                      <Area type="monotone" dataKey="Agendamentos" stroke={CHART_SERIES_SECONDARY} fill={CHART_SERIES_SECONDARY} fillOpacity={0.1} />
-                    </AreaChart>
-                  </ResponsiveContainer>
+            {/* Os gráficos e Recharts são baixados somente quando a visão geral é aberta. */}
+            <Suspense
+              fallback={
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6" aria-live="polite">
+                  <Card padding="lg" elevation="none" className="h-72 flex items-center justify-center text-xs text-gray-500">
+                    Carregando gráficos...
+                  </Card>
+                  <Card padding="lg" elevation="none" className="h-72 flex items-center justify-center text-xs text-gray-500">
+                    Carregando gráficos...
+                  </Card>
                 </div>
-              </Card>
-            </div>
+              }
+            >
+              <DashboardCharts
+                revenueData={revenueByServiceData}
+                trendData={bookingTrendData}
+                themeColor={tenant?.themeColor}
+              />
+            </Suspense>
 
             {/* Quick Upcoming Appointments List */}
             <Card padding="lg" elevation="none" className="space-y-4">
