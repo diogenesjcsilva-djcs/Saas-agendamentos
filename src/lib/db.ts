@@ -25,17 +25,17 @@ if (!connectionString) {
   console.error("CRITICAL: DATABASE_URL environment variable is missing!");
 }
 
+const allowInsecureLocalDatabase =
+  process.env.NODE_ENV !== 'production' && process.env.DATABASE_SSL === 'false';
+
 export const pool = new pg.Pool({
   // TLS behavior is controlled below, not by legacy sslmode URL aliases.
   connectionString: connectionString
     ? normalizeDatabaseConnectionString(connectionString)
     : undefined,
-  // Require certificate validation to prevent accepting an impostor database server.
-  // Neon uses publicly trusted TLS certificates; local PostgreSQL setups can configure
-  // their own trusted CA rather than disabling verification in application code.
-  // Local/test PostgreSQL containers do not require TLS. Production keeps TLS
-  // certificate validation enabled unless an explicit non-production override is set.
-  ssl: process.env.DATABASE_SSL === 'false'
+  // Never disable TLS in production, even if DATABASE_SSL=false is misconfigured.
+  // Local/test PostgreSQL containers may opt out explicitly.
+  ssl: allowInsecureLocalDatabase
     ? false
     : { rejectUnauthorized: true }
 });
