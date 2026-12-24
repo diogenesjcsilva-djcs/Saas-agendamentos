@@ -3,6 +3,7 @@ import dotenv from 'dotenv';
 
 import fs from 'fs';
 import path from 'path';
+import { normalizeDatabaseConnectionString } from './db-config.js';
 
 // Load .env first, then override with .env.local if it exists
 dotenv.config();
@@ -25,7 +26,10 @@ if (!connectionString) {
 }
 
 export const pool = new pg.Pool({
-  connectionString: connectionString || undefined,
+  // TLS behavior is controlled below, not by legacy sslmode URL aliases.
+  connectionString: connectionString
+    ? normalizeDatabaseConnectionString(connectionString)
+    : undefined,
   // Require certificate validation to prevent accepting an impostor database server.
   // Neon uses publicly trusted TLS certificates; local PostgreSQL setups can configure
   // their own trusted CA rather than disabling verification in application code.
