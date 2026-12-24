@@ -3,7 +3,10 @@ import dotenv from 'dotenv';
 
 import fs from 'fs';
 import path from 'path';
-import { normalizeDatabaseConnectionString } from './db-config.js';
+import {
+  normalizeDatabaseConnectionString,
+  shouldDisableDatabaseSsl
+} from './db-config.js';
 
 // Load .env first, then override with .env.local if it exists
 dotenv.config();
@@ -25,17 +28,14 @@ if (!connectionString) {
   console.error("CRITICAL: DATABASE_URL environment variable is missing!");
 }
 
-const allowInsecureLocalDatabase =
-  process.env.NODE_ENV !== 'production' && process.env.DATABASE_SSL === 'false';
-
 export const pool = new pg.Pool({
   // TLS behavior is controlled below, not by legacy sslmode URL aliases.
   connectionString: connectionString
     ? normalizeDatabaseConnectionString(connectionString)
     : undefined,
-  // Never disable TLS in production, even if DATABASE_SSL=false is misconfigured.
-  // Local/test PostgreSQL containers may opt out explicitly.
-  ssl: allowInsecureLocalDatabase
+  // Production always validates TLS certificates. Only local/test environments
+  // may opt out explicitly with DATABASE_SSL=false.
+  ssl: shouldDisableDatabaseSsl(process.env.NODE_ENV, process.env.DATABASE_SSL)
     ? false
     : { rejectUnauthorized: true }
 });
