@@ -27,6 +27,8 @@ jobs:
         run: npm run lint
       - name: Provider timezone and DST unit tests
         run: npm run test:timezone
+      - name: PostgreSQL connection configuration tests
+        run: npm run test:db-config
       - name: Production build
         run: npm run build
 
