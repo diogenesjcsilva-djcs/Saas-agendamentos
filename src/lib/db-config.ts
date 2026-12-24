@@ -13,3 +13,11 @@ export function normalizeDatabaseConnectionString(connectionString: string): str
   url.searchParams.delete('sslmode');
   return url.toString();
 }
+
+/** Only non-production environments may explicitly disable PostgreSQL TLS. */
+export function shouldDisableDatabaseSsl(
+  nodeEnv: string | undefined,
+  databaseSsl: string | undefined
+): boolean {
+  return nodeEnv !== 'production' && databaseSsl === 'false';
+}
