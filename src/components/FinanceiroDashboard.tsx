@@ -12,6 +12,31 @@ type Section = "professionals" | "rules" | "closing" | "history";
 type ProfessionalForm = { name: string; email: string; bio: string; timeZone: string; commissionDefault: string };
 
 const emptyForm: ProfessionalForm = { name: "", email: "", bio: "", timeZone: "America/Recife", commissionDefault: "0" };
+
+const BRAZIL_TIME_ZONES = [
+  { value: "America/Noronha", label: "Fernando de Noronha (UTC−02)" },
+  { value: "America/Belem", label: "Belém (UTC−03)" },
+  { value: "America/Fortaleza", label: "Fortaleza (UTC−03)" },
+  { value: "America/Recife", label: "Recife (UTC−03)" },
+  { value: "America/Araguaina", label: "Araguaína (UTC−03)" },
+  { value: "America/Maceio", label: "Maceió (UTC−03)" },
+  { value: "America/Bahia", label: "Salvador (UTC−03)" },
+  { value: "America/Sao_Paulo", label: "São Paulo / Brasília (UTC−03)" },
+  { value: "America/Campo_Grande", label: "Campo Grande (UTC−04)" },
+  { value: "America/Cuiaba", label: "Cuiabá (UTC−04)" },
+  { value: "America/Santarem", label: "Santarém (UTC−03)" },
+  { value: "America/Porto_Velho", label: "Porto Velho (UTC−04)" },
+  { value: "America/Boa_Vista", label: "Boa Vista (UTC−04)" },
+  { value: "America/Manaus", label: "Manaus (UTC−04)" },
+  { value: "America/Eirunepe", label: "Eirunepé (UTC−05)" },
+  { value: "America/Rio_Branco", label: "Rio Branco (UTC−05)" }
+] as const;
+
+type FinanceDialog =
+  | { kind: "deactivate"; professional: FinanceiroProfessional }
+  | { kind: "edit-rule"; rule: CommissionRule; percentage: string }
+  | { kind: "remove-rule"; rule: CommissionRule }
+  | { kind: "closure" };
 const money = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format((Number(cents) || 0) / 100);
 const dateBR = (date: string) => {
   if (!date) return "—";
@@ -44,6 +69,7 @@ export default function FinanceiroDashboard() {
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [preview, setPreview] = useState<CommissionPreview | null>(null);
+  const [dialog, setDialog] = useState<FinanceDialog | null>(null);
 
   const activeProfessionals = useMemo(() => professionals.filter(p => p.active), [professionals]);
   const selected = activeProfessionals.find(p => p.id === selectedProfessional) || activeProfessionals[0];
@@ -121,19 +147,8 @@ export default function FinanceiroDashboard() {
     }
   };
 
-  const deactivate = async (person: FinanceiroProfessional) => {
-    if (!window.confirm(`Desativar ${person.name}? O histórico financeiro será preservado.`)) return;
-    setSaving(true);
-    setError("");
-    try {
-      await deactivateFinanceiroProfessional(person.id);
-      await load();
-      notifySuccess("Profissional desativado. O histórico foi preservado.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível desativar o profissional.");
-    } finally {
-      setSaving(false);
-    }
+  const deactivate = (person: FinanceiroProfessional) => {
+    setDialog({ kind: "deactivate", professional: person });
   };
 
   const addRule = async (event: React.FormEvent) => {
@@ -154,40 +169,12 @@ export default function FinanceiroDashboard() {
     }
   };
 
-  const editRule = async (rule: CommissionRule) => {
-    const value = window.prompt("Novo percentual de comissão (0 a 100):", String(rule.percentage));
-    if (value === null) return;
-    const percentage = Number(value);
-    if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
-      setError("Informe um percentual entre 0 e 100.");
-      return;
-    }
-    setSaving(true);
-    setError("");
-    try {
-      await updateCommissionRule(rule.id, percentage);
-      setRules(await listCommissionRules());
-      notifySuccess("Regra futura atualizada.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível atualizar a regra.");
-    } finally {
-      setSaving(false);
-    }
+  const editRule = (rule: CommissionRule) => {
+    setDialog({ kind: "edit-rule", rule, percentage: String(rule.percentage) });
   };
 
-  const removeRule = async (rule: CommissionRule) => {
-    if (!window.confirm("Remover esta regra futura de comissão?")) return;
-    setSaving(true);
-    setError("");
-    try {
-      await deleteCommissionRule(rule.id);
-      setRules(await listCommissionRules());
-      notifySuccess("Regra removida.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível remover a regra.");
-    } finally {
-      setSaving(false);
-    }
+  const removeRule = (rule: CommissionRule) => {
+    setDialog({ kind: "remove-rule", rule });
   };
 
   const calculatePreview = async (event: React.FormEvent) => {
@@ -206,25 +193,66 @@ export default function FinanceiroDashboard() {
     }
   };
 
-  const confirmClosure = async () => {
+  const confirmClosure = () => {
     if (!preview || !selected) return;
-    if (!window.confirm(`Confirmar fechamento de ${dateBR(preview.periodStart)} a ${dateBR(preview.periodEnd)} para ${selected.name}? A comissão será lançada como despesa pendente.`)) return;
+    setDialog({ kind: "closure" });
+  };
+
+  const runDialogAction = async () => {
+    if (!dialog) return;
+
+    if (dialog.kind === "edit-rule") {
+      const percentage = Number(dialog.percentage);
+      if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
+        setError("Informe um percentual entre 0 e 100.");
+        return;
+      }
+    }
+
     setSaving(true);
     setError("");
     try {
-      await createCommissionClosure({
-        professionalId: preview.professionalId,
-        periodStart: preview.periodStart,
-        periodEnd: preview.periodEnd,
-        expectedRevenueTotalCents: Number(preview.revenueTotalCents),
-        expectedCommissionTotalCents: Number(preview.commissionTotalCents)
-      });
-      setPreview(null);
-      await load();
-      notifySuccess("Fechamento concluído. A despesa de comissão foi criada como pendente.");
-      setSection("history");
+      switch (dialog.kind) {
+        case "deactivate":
+          await deactivateFinanceiroProfessional(dialog.professional.id);
+          await load();
+          notifySuccess("Profissional desativado. O histórico foi preservado.");
+          break;
+        case "edit-rule":
+          await updateCommissionRule(dialog.rule.id, Number(dialog.percentage));
+          setRules(await listCommissionRules());
+          notifySuccess("Regra futura atualizada.");
+          break;
+        case "remove-rule":
+          await deleteCommissionRule(dialog.rule.id);
+          setRules(await listCommissionRules());
+          notifySuccess("Regra removida.");
+          break;
+        case "closure":
+          if (!preview) return;
+          await createCommissionClosure({
+            professionalId: preview.professionalId,
+            periodStart: preview.periodStart,
+            periodEnd: preview.periodEnd,
+            expectedRevenueTotalCents: Number(preview.revenueTotalCents),
+            expectedCommissionTotalCents: Number(preview.commissionTotalCents)
+          });
+          setPreview(null);
+          await load();
+          notifySuccess("Fechamento concluído. A despesa de comissão foi criada como pendente.");
+          setSection("history");
+          break;
+      }
+      setDialog(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível concluir o fechamento.");
+      const fallback = dialog.kind === "closure"
+        ? "Não foi possível concluir o fechamento."
+        : dialog.kind === "deactivate"
+          ? "Não foi possível desativar o profissional."
+          : dialog.kind === "edit-rule"
+            ? "Não foi possível atualizar a regra."
+            : "Não foi possível remover a regra.";
+      setError(err instanceof Error ? err.message : fallback);
     } finally {
       setSaving(false);
     }
@@ -263,7 +291,12 @@ export default function FinanceiroDashboard() {
           <div className="sm:col-span-2 flex items-center justify-between"><h3 className="font-bold text-slate-800">{editing ? "Editar profissional" : "Novo profissional"}</h3><button type="button" aria-label="Fechar formulário" onClick={() => { setEditing(null); setShowForm(false); setForm(emptyForm); }} className="rounded-lg p-1 text-slate-500 hover:bg-white"><X className="h-4 w-4" /></button></div>
           <label className="space-y-1 text-sm font-medium text-slate-700">Nome<input required maxLength={120} value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" /></label>
           <label className="space-y-1 text-sm font-medium text-slate-700">E-mail<input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" /></label>
-          <label className="space-y-1 text-sm font-medium text-slate-700">Fuso horário IANA<input required value={form.timeZone} onChange={e => setForm({ ...form, timeZone: e.target.value })} placeholder="America/Recife" className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" /></label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">Fuso horário
+            <select required value={form.timeZone} onChange={e => setForm({ ...form, timeZone: e.target.value })} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3">
+              {!BRAZIL_TIME_ZONES.some(zone => zone.value === form.timeZone) && <option value={form.timeZone}>{form.timeZone} (atual)</option>}
+              {BRAZIL_TIME_ZONES.map(zone => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
+            </select>
+          </label>
           <label className="space-y-1 text-sm font-medium text-slate-700">Comissão padrão (%)<input required type="number" min="0" max="100" step="0.01" value={form.commissionDefault} onChange={e => setForm({ ...form, commissionDefault: e.target.value })} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3" /></label>
           <label className="space-y-1 text-sm font-medium text-slate-700 sm:col-span-2">Observações<textarea rows={2} maxLength={2000} value={form.bio} onChange={e => setForm({ ...form, bio: e.target.value })} className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2" /></label>
           <div className="sm:col-span-2 flex justify-end gap-2"><button type="button" onClick={() => { setEditing(null); setShowForm(false); setForm(emptyForm); }} className="min-h-10 rounded-xl px-4 text-sm font-semibold text-slate-600 hover:bg-white">Cancelar</button><button disabled={saving} className="min-h-10 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Salvando..." : "Salvar profissional"}</button></div>
@@ -305,6 +338,69 @@ export default function FinanceiroDashboard() {
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs text-slate-600">Ao confirmar, o período será fechado e a despesa de comissão será registrada.</p><button type="button" disabled={saving} onClick={() => void confirmClosure()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-700 px-5 text-sm font-bold text-white hover:bg-indigo-800 disabled:opacity-50"><CheckCircle className="h-4 w-4" /> Confirmar fechamento</button></div>
         </div>}
       </div>}
+
+      {dialog && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="finance-dialog-title"
+            aria-describedby="finance-dialog-description"
+            className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
+          >
+            <div className="space-y-2">
+              <h2 id="finance-dialog-title" className="text-lg font-bold text-slate-900">
+                {dialog.kind === "deactivate" ? "Desativar profissional?" :
+                  dialog.kind === "edit-rule" ? "Editar percentual de comissão" :
+                  dialog.kind === "remove-rule" ? "Remover regra de comissão?" :
+                  "Confirmar fechamento de comissão?"}
+              </h2>
+              <p id="finance-dialog-description" className="text-sm leading-relaxed text-slate-600">
+                {dialog.kind === "deactivate" ? `Deseja desativar ${dialog.professional.name}? O histórico financeiro será preservado.` :
+                  dialog.kind === "edit-rule" ? "Informe o novo percentual. Esta ação atualiza somente a regra futura selecionada." :
+                  dialog.kind === "remove-rule" ? "A regra futura será removida. Regras históricas ou já vigentes permanecem protegidas." :
+                  preview && selected ? `Confirme o fechamento de ${dateBR(preview.periodStart)} a ${dateBR(preview.periodEnd)} para ${selected.name}. A comissão será lançada como despesa pendente.` :
+                  "Confirme o fechamento deste período."}
+              </p>
+            </div>
+
+            {dialog.kind === "edit-rule" && (
+              <label className="block space-y-1.5 text-sm font-semibold text-slate-700">
+                Percentual de comissão (%)
+                <input
+                  autoFocus
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  value={dialog.percentage}
+                  onChange={event => setDialog(current => current?.kind === "edit-rule" ? { ...current, percentage: event.target.value } : current)}
+                  className="min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 text-base"
+                />
+              </label>
+            )}
+
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setDialog(null)}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void runDialogAction()}
+                className={`inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50 ${dialog.kind === "deactivate" || dialog.kind === "remove-rule" ? "bg-red-600 hover:bg-red-700" : "bg-indigo-600 hover:bg-indigo-700"}`}
+              >
+                {saving ? "Processando..." : dialog.kind === "edit-rule" ? "Salvar percentual" : dialog.kind === "closure" ? "Confirmar fechamento" : "Confirmar"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {section === "history" && <div className="space-y-4">
         <div><h2 className="text-lg font-bold text-slate-900">Histórico de fechamentos</h2><p className="text-sm text-slate-500">Consulte os períodos fechados e as despesas de comissão criadas.</p></div>
