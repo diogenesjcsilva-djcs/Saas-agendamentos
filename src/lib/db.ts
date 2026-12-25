@@ -3,6 +3,10 @@ import dotenv from 'dotenv';
 
 import fs from 'fs';
 import path from 'path';
+import {
+  normalizeDatabaseConnectionString,
+  shouldDisableDatabaseSsl
+} from './db-config.js';
 
 // Load .env first, then override with .env.local if it exists
 dotenv.config();
@@ -25,13 +29,13 @@ if (!connectionString) {
 }
 
 export const pool = new pg.Pool({
-  connectionString: connectionString || undefined,
-  // Require certificate validation to prevent accepting an impostor database server.
-  // Neon uses publicly trusted TLS certificates; local PostgreSQL setups can configure
-  // their own trusted CA rather than disabling verification in application code.
-  // Local/test PostgreSQL containers do not require TLS. Production keeps TLS
-  // certificate validation enabled unless an explicit non-production override is set.
-  ssl: process.env.DATABASE_SSL === 'false'
+  // TLS behavior is controlled below, not by legacy sslmode URL aliases.
+  connectionString: connectionString
+    ? normalizeDatabaseConnectionString(connectionString)
+    : undefined,
+  // Production always validates TLS certificates. Only local/test environments
+  // may opt out explicitly with DATABASE_SSL=false.
+  ssl: shouldDisableDatabaseSsl(process.env.NODE_ENV, process.env.DATABASE_SSL)
     ? false
     : { rejectUnauthorized: true }
 });
