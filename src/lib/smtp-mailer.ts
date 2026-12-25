@@ -1,5 +1,29 @@
 import tls from 'node:tls';
 
+export type SmtpFailurePhase =
+  | 'validation'
+  | 'configuration'
+  | 'tls_connect'
+  | 'greeting'
+  | 'ehlo'
+  | 'auth'
+  | 'mail_from'
+  | 'recipient'
+  | 'data_command'
+  | 'data_transfer';
+
+export class SmtpDeliveryError extends Error {
+  readonly phase: SmtpFailurePhase;
+  readonly code?: string;
+
+  constructor(phase: SmtpFailurePhase, code?: string) {
+    super('SMTP delivery failed.');
+    this.name = 'SmtpDeliveryError';
+    this.phase = phase;
+    this.code = code && /^[A-Z0-9_]{1,64}$/.test(code) ? code : undefined;
+  }
+}
+
 type SmtpConfig = {
   host: string;
   port: number;
@@ -7,6 +31,18 @@ type SmtpConfig = {
   password: string;
   from: string;
 };
+
+function safeErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object' || !('code' in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === 'string' && /^[A-Z0-9_]{1,64}$/.test(code) ? code : undefined;
+}
+
+export function parseSmtpReply(buffer: string): number | null {
+  const lines = buffer.split(/\r?\n/);
+  const finalLine = [...lines].reverse().find(line => /^\d{3} /.test(line));
+  return finalLine ? Number(finalLine.slice(0, 3)) : null;
+}
 
 function getSmtpConfig(): SmtpConfig {
   const host = process.env.SMTP_HOST || 'smtp.gmail.com';
@@ -17,12 +53,12 @@ function getSmtpConfig(): SmtpConfig {
 
   if (process.env.SMTP_SECURE !== 'true' || !Number.isInteger(port) || port < 1 || port > 65535 ||
       !username || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(username) || !password || !from || /[\r\n]/.test(from)) {
-    throw new Error('SMTP is not configured for secure delivery.');
+    throw new SmtpDeliveryError('configuration');
   }
   return { host, port, username, password, from };
 }
 
-function readReply(socket: tls.TLSSocket): Promise<{ code: number; text: string }> {
+function readReply(socket: tls.TLSSocket, phase: SmtpFailurePhase): Promise<number> {
   return new Promise((resolve, reject) => {
     let buffer = '';
     const cleanup = () => {
@@ -30,15 +66,20 @@ function readReply(socket: tls.TLSSocket): Promise<{ code: number; text: string 
       socket.off('error', onError);
       socket.off('timeout', onTimeout);
     };
-    const onError = (error: Error) => { cleanup(); reject(error); };
-    const onTimeout = () => { cleanup(); reject(new Error('SMTP response timed out.')); };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(new SmtpDeliveryError(phase, safeErrorCode(error)));
+    };
+    const onTimeout = () => {
+      cleanup();
+      reject(new SmtpDeliveryError(phase, 'ETIMEDOUT'));
+    };
     const onData = (chunk: Buffer | string) => {
       buffer += chunk.toString();
-      const lines = buffer.split(/\r?\n/);
-      const finalLine = [...lines].reverse().find(line => /^\d{3} /.test(line));
-      if (!finalLine) return;
+      const code = parseSmtpReply(buffer);
+      if (code === null) return;
       cleanup();
-      resolve({ code: Number(finalLine.slice(0, 3)), text: lines.filter(Boolean).join('\n') });
+      resolve(code);
     };
     socket.on('data', onData);
     socket.once('error', onError);
@@ -46,13 +87,21 @@ function readReply(socket: tls.TLSSocket): Promise<{ code: number; text: string 
   });
 }
 
-async function command(socket: tls.TLSSocket, value: string, expected: number | number[]) {
-  const response = readReply(socket);
-  socket.write(value + '\r\n');
-  const result = await response;
+async function command(
+  socket: tls.TLSSocket,
+  value: string,
+  expected: number | number[],
+  phase: SmtpFailurePhase
+) {
+  const response = readReply(socket, phase);
+  try {
+    socket.write(value + '\r\n');
+  } catch (error) {
+    throw new SmtpDeliveryError(phase, safeErrorCode(error));
+  }
+  const code = await response;
   const accepted = Array.isArray(expected) ? expected : [expected];
-  if (!accepted.includes(result.code)) throw new Error(`SMTP command rejected with code ${result.code}.`);
-  return result;
+  if (!accepted.includes(code)) throw new SmtpDeliveryError(phase, String(code));
 }
 
 function encodeHeader(value: string) {
@@ -61,9 +110,17 @@ function encodeHeader(value: string) {
 
 export async function sendProfessionalInviteEmail(to: string, professionalName: string, inviteUrl: string, expiresInHours: number) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to) || /[\r\n]/.test(professionalName) || /[\r\n]/.test(inviteUrl)) {
-    throw new Error('Invalid invitation email content.');
+    throw new SmtpDeliveryError('validation');
   }
-  const config = getSmtpConfig();
+
+  let config: SmtpConfig;
+  try {
+    config = getSmtpConfig();
+  } catch (error) {
+    if (error instanceof SmtpDeliveryError) throw error;
+    throw new SmtpDeliveryError('configuration', safeErrorCode(error));
+  }
+
   const socket = tls.connect({
     host: config.host,
     port: config.port,
@@ -71,20 +128,35 @@ export async function sendProfessionalInviteEmail(to: string, professionalName: 
     rejectUnauthorized: true
   });
   socket.setTimeout(15000);
+
+  // Register the greeting listener before TLS completes so a fast server greeting
+  // cannot arrive between secureConnect and listener registration.
+  const greetingReply = readReply(socket, 'greeting');
+  void greetingReply.catch(() => undefined);
+
   try {
     await new Promise<void>((resolve, reject) => {
-      socket.once('secureConnect', resolve);
-      socket.once('error', reject);
+      const onError = (error: Error) => {
+        socket.off('secureConnect', onSecureConnect);
+        reject(new SmtpDeliveryError('tls_connect', safeErrorCode(error)));
+      };
+      const onSecureConnect = () => {
+        socket.off('error', onError);
+        resolve();
+      };
+      socket.once('secureConnect', onSecureConnect);
+      socket.once('error', onError);
     });
-    const greeting = await readReply(socket);
-    if (greeting.code !== 220) throw new Error('SMTP server did not accept the connection.');
-    await command(socket, 'EHLO useagendeai.local', 250);
-    await command(socket, 'AUTH LOGIN', 334);
-    await command(socket, Buffer.from(config.username).toString('base64'), 334);
-    await command(socket, Buffer.from(config.password).toString('base64'), 235);
-    await command(socket, `MAIL FROM:<${config.username}>`, 250);
-    await command(socket, `RCPT TO:<${to}>`, [250, 251]);
-    await command(socket, 'DATA', 354);
+
+    const greeting = await greetingReply;
+    if (greeting !== 220) throw new SmtpDeliveryError('greeting', String(greeting));
+    await command(socket, 'EHLO useagendeai.local', 250, 'ehlo');
+    await command(socket, 'AUTH LOGIN', 334, 'auth');
+    await command(socket, Buffer.from(config.username).toString('base64'), 334, 'auth');
+    await command(socket, Buffer.from(config.password).toString('base64'), 235, 'auth');
+    await command(socket, `MAIL FROM:<${config.username}>`, 250, 'mail_from');
+    await command(socket, `RCPT TO:<${to}>`, [250, 251], 'recipient');
+    await command(socket, 'DATA', 354, 'data_command');
 
     const body = [
       `Olá, ${professionalName}!`,
@@ -107,11 +179,15 @@ export async function sendProfessionalInviteEmail(to: string, professionalName: 
       '',
       body
     ].join('\r\n').replace(/(^|\r\n)\./g, '$1..');
-    const dataReply = readReply(socket);
-    socket.write(message + '\r\n.\r\n');
+
+    const dataReply = readReply(socket, 'data_transfer');
+    try {
+      socket.write(message + '\r\n.\r\n');
+    } catch (error) {
+      throw new SmtpDeliveryError('data_transfer', safeErrorCode(error));
+    }
     const sent = await dataReply;
-    if (sent.code !== 250) throw new Error(`SMTP message rejected with code ${sent.code}.`);
-    await command(socket, 'QUIT', 221);
+    if (sent !== 250) throw new SmtpDeliveryError('data_transfer', String(sent));
   } finally {
     socket.end();
   }
