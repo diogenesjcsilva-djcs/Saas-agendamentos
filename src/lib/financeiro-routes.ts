@@ -1,9 +1,13 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { NextFunction, Response, Router } from 'express';
 import { pool } from './db.js';
 import { authMiddleware, AuthenticatedRequest } from './auth-middleware.js';
+import { createRateLimiter } from './rate-limiter.js';
+import { sendProfessionalInviteEmail, SmtpDeliveryError } from './smtp-mailer.js';
 
 const router = Router();
+const professionalInviteRateLimiter = createRateLimiter(60 * 60 * 1000, 5, 'Muitos convites enviados. Aguarde antes de tentar novamente.', 'professional-invite');
+const INVITE_TTL_HOURS = 48;
 function tenantAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   const user = req.user;
   if (!user || user.role !== 'provider' || !user.tenantId || !user.isTenantAdmin) {
@@ -29,7 +33,32 @@ const professionalColumns = 'id, tenant_id AS "tenantId", category_id AS "catego
 
 router.get('/profissionais', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const result = await pool.query('SELECT ' + professionalColumns + ' FROM providers WHERE tenant_id = $1 ORDER BY name, id', [req.user!.tenantId]);
+    const result = await pool.query(
+      `SELECT p.id, p.tenant_id AS "tenantId", p.category_id AS "categoryId",
+              p.name, p.email, p.bio, p.avatar_url AS "avatarUrl",
+              p.service_location_type AS "serviceLocationType",
+              COALESCE(p.time_zone, 'America/Recife') AS "timeZone",
+              p.commission_default AS "commissionDefault", p.active,
+              CASE
+                WHEN u.id IS NOT NULL THEN CASE WHEN p.active THEN 'active' ELSE 'disabled' END
+                WHEN i.consumed_at IS NOT NULL THEN 'accepted'
+                WHEN i.revoked_at IS NOT NULL THEN 'revoked'
+                WHEN i.expires_at <= NOW() THEN 'expired'
+                WHEN i.id IS NOT NULL THEN 'pending'
+                ELSE 'not_invited'
+              END AS "accessStatus"
+         FROM providers p
+         LEFT JOIN users u ON u.provider_id = p.id AND u.tenant_id = p.tenant_id
+         LEFT JOIN LATERAL (
+           SELECT id, consumed_at, revoked_at, expires_at
+             FROM professional_access_invites
+            WHERE provider_id = p.id AND tenant_id = p.tenant_id
+            ORDER BY created_at DESC, id DESC LIMIT 1
+         ) i ON TRUE
+        WHERE p.tenant_id = $1
+        ORDER BY p.name, p.id`,
+      [req.user!.tenantId]
+    );
     res.json(result.rows.map(r => ({ ...r, commissionDefault: Number(r.commissionDefault) })));
   } catch {
     res.status(500).json({ error: 'Não foi possível listar os profissionais.' });
@@ -55,6 +84,105 @@ router.post('/profissionais', async (req: AuthenticatedRequest, res: Response) =
   } catch (error) {
     if ((error as { code?: string }).code === '23503') return res.status(400).json({ error: 'Categoria inválida.' });
     res.status(500).json({ error: 'Não foi possível criar o profissional.' });
+  }
+});
+
+router.post('/profissionais/:id/convite', professionalInviteRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+  const client = await pool.connect();
+  let inviteId = '';
+  let inviteToken = '';
+  let inviteEmail = '';
+  let inviteName = '';
+  try {
+    await client.query('BEGIN');
+    const provider = await client.query(
+      'SELECT id, name, email FROM providers WHERE id=$1 AND tenant_id=$2 AND active=TRUE FOR UPDATE',
+      [req.params.id, req.user!.tenantId]
+    );
+    if (!provider.rowCount) {
+      await client.query('ROLLBACK');
+      client.release();
+      return res.status(404).json({ error: 'Profissional ativo não encontrado neste estabelecimento.' });
+    }
+    const person = provider.rows[0];
+    const linked = await client.query('SELECT id FROM users WHERE provider_id=$1 LIMIT 1', [person.id]);
+    if (linked.rowCount) {
+      await client.query('ROLLBACK');
+      client.release();
+      return res.status(409).json({ error: 'Este profissional já possui uma conta de acesso.' });
+    }
+    const emailOwner = await client.query('SELECT id FROM users WHERE email=$1 LIMIT 1', [String(person.email).trim().toLowerCase()]);
+    if (emailOwner.rowCount) {
+      await client.query('ROLLBACK');
+      client.release();
+      return res.status(409).json({ error: 'Este e-mail já está vinculado a outra conta.' });
+    }
+    inviteToken = randomBytes(32).toString('base64url');
+    const tokenHash = createHash('sha256').update(inviteToken).digest('hex');
+    inviteId = 'professional-invite-' + randomUUID();
+    inviteEmail = String(person.email).trim().toLowerCase();
+    inviteName = String(person.name);
+    await client.query(
+      `UPDATE professional_access_invites
+          SET revoked_at=NOW()
+        WHERE provider_id=$1 AND tenant_id=$2
+          AND consumed_at IS NULL AND revoked_at IS NULL`,
+      [person.id, req.user!.tenantId]
+    );
+    await client.query(
+      `INSERT INTO professional_access_invites
+        (id,tenant_id,provider_id,email,token_hash,expires_at,created_by_user_id)
+       VALUES ($1,$2,$3,$4,$5,NOW()+($6::int * INTERVAL '1 hour'),$7)`,
+      [inviteId, req.user!.tenantId, person.id, inviteEmail, tokenHash, INVITE_TTL_HOURS, req.user!.userId]
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    console.error('Professional invitation could not be created.');
+    client.release();
+    return res.status(500).json({ error: 'Não foi possível criar o convite.' });
+  }
+  client.release();
+
+  try {
+    const baseUrl = process.env.APP_BASE_URL || 'https://useagendeai.vercel.app';
+    const parsedBase = new URL(baseUrl);
+    if (parsedBase.protocol !== 'https:' && process.env.NODE_ENV === 'production') {
+      throw new Error('APP_BASE_URL must use HTTPS in production.');
+    }
+    parsedBase.search = '';
+    parsedBase.hash = new URLSearchParams({ invite: inviteToken }).toString();
+    await sendProfessionalInviteEmail(inviteEmail, inviteName, parsedBase.toString(), INVITE_TTL_HOURS);
+    res.status(202).json({ success: true, accessStatus: 'pending', expiresInHours: INVITE_TTL_HOURS });
+  } catch (error) {
+    await pool.query(
+      'UPDATE professional_access_invites SET revoked_at=NOW() WHERE id=$1 AND consumed_at IS NULL',
+      [inviteId]
+    ).catch(() => undefined);
+    const diagnostic = error instanceof SmtpDeliveryError
+      ? { phase: error.phase, code: error.code }
+      : { phase: 'configuration', code: 'APP_BASE_URL_INVALID' };
+    console.error('Professional invitation email delivery failed.', diagnostic);
+    res.status(503).json({ error: 'Não foi possível enviar o convite. Verifique a configuração de e-mail e tente novamente.' });
+  }
+});
+
+router.delete('/profissionais/:id/convite', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = await pool.query(
+      `UPDATE professional_access_invites i
+          SET revoked_at=NOW()
+         FROM providers p
+        WHERE i.provider_id=p.id AND i.tenant_id=p.tenant_id
+          AND p.id=$1 AND p.tenant_id=$2 AND i.consumed_at IS NULL
+          AND i.revoked_at IS NULL
+        RETURNING i.id`,
+      [req.params.id, req.user!.tenantId]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Convite pendente não encontrado.' });
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ error: 'Não foi possível revogar o convite.' });
   }
 });
 
@@ -90,6 +218,15 @@ router.patch('/profissionais/:id', async (req: AuthenticatedRequest, res: Respon
     });
     const result = await pool.query('UPDATE providers SET ' + assignments.join(', ') + ' WHERE id=$1 AND tenant_id=$2 RETURNING ' + professionalColumns, values);
     if (!result.rowCount) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    if (entries.some(([key, value]) => (key === 'active' && value === false) || key === 'email')) {
+      await pool.query(
+        `UPDATE professional_access_invites
+            SET revoked_at=NOW()
+          WHERE provider_id=$1 AND tenant_id=$2
+            AND consumed_at IS NULL AND revoked_at IS NULL`,
+        [req.params.id, req.user!.tenantId]
+      );
+    }
     res.json({ ...result.rows[0], commissionDefault: Number(result.rows[0].commissionDefault) });
   } catch {
     res.status(500).json({ error: 'Não foi possível atualizar o profissional.' });
@@ -102,6 +239,13 @@ router.delete('/profissionais/:id', async (req: AuthenticatedRequest, res: Respo
     if (owner.rowCount) return res.status(409).json({ error: 'O administrador principal não pode ser desativado.' });
     const result = await pool.query('UPDATE providers SET active=FALSE WHERE id=$1 AND tenant_id=$2 RETURNING id, active', [req.params.id, req.user!.tenantId]);
     if (!result.rowCount) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    await pool.query(
+      `UPDATE professional_access_invites
+          SET revoked_at=NOW()
+        WHERE provider_id=$1 AND tenant_id=$2
+          AND consumed_at IS NULL AND revoked_at IS NULL`,
+      [req.params.id, req.user!.tenantId]
+    );
     res.json({ success: true, ...result.rows[0] });
   } catch {
     res.status(500).json({ error: 'Não foi possível desativar o profissional.' });

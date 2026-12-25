@@ -7,6 +7,7 @@ export interface FinanceiroProfessional {
   timeZone: string;
   commissionDefault: number;
   active: boolean;
+  accessStatus?: 'not_invited' | 'pending' | 'expired' | 'revoked' | 'accepted' | 'active' | 'disabled';
 }
 
 export interface CommissionRule {
@@ -65,6 +66,11 @@ export const updateFinanceiroProfessional = (id: string, data: Partial<Financeir
   request<FinanceiroProfessional>(`/profissionais/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) });
 export const deactivateFinanceiroProfessional = (id: string) =>
   request<{ success: boolean; id: string; active: boolean }>(`/profissionais/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const sendProfessionalInvite = (id: string) =>
+  request<{ success: boolean; accessStatus: 'pending'; expiresInHours: number }>(`/profissionais/${encodeURIComponent(id)}/convite`, { method: "POST" });
+export const revokeProfessionalInvite = (id: string) =>
+  request<{ success: boolean }>(`/profissionais/${encodeURIComponent(id)}/convite`, { method: "DELETE" });
 
 export const listCommissionRules = (professionalId?: string) => {
   const query = professionalId ? `?professionalId=${encodeURIComponent(professionalId)}` : "";

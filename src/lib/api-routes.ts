@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { query, pool } from './db.js';
 import jwt from 'jsonwebtoken';
@@ -1338,6 +1338,95 @@ router.post('/auth/register', authRateLimiter, async (req, res) => {
   }
 });
 
+// Accept a tenant-scoped professional invitation and create the account atomically.
+router.post('/auth/accept-professional-invite', authRateLimiter, async (req, res) => {
+  const { token, password } = req.body ?? {};
+  if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{40,60}$/.test(token) ||
+      typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    return res.status(400).json({ error: 'Convite ou senha inválidos. A senha deve ter entre 12 e 128 caracteres.' });
+  }
+
+  const tokenHash = createHash('sha256').update(token).digest('hex');
+  const client = await pool.connect();
+  let account: { id: string; email: string; name: string; tenantId: string; providerId: string } | null = null;
+  try {
+    await client.query('BEGIN');
+    const invitation = await client.query(
+      `SELECT i.id, i.email, i.tenant_id AS "tenantId", i.provider_id AS "providerId",
+              i.expires_at AS "expiresAt", i.expires_at > NOW() AS "isUnexpired",
+              i.consumed_at AS "consumedAt", i.revoked_at AS "revokedAt",
+              p.name, p.email AS "providerEmail", p.active
+         FROM professional_access_invites i
+         JOIN providers p ON p.id=i.provider_id AND p.tenant_id=i.tenant_id
+        WHERE i.token_hash=$1
+        FOR UPDATE OF i, p`,
+      [tokenHash]
+    );
+    const invite = invitation.rows[0];
+    if (!invite || invite.consumedAt || invite.revokedAt ||
+        invite.isUnexpired !== true || invite.active !== true ||
+        String(invite.email).trim().toLowerCase() !== String(invite.providerEmail).trim().toLowerCase()) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ error: 'Este convite é inválido, expirou ou foi revogado.' });
+    }
+    const existing = await client.query(
+      'SELECT id FROM users WHERE email=$1 OR provider_id=$2 LIMIT 1',
+      [String(invite.email).trim().toLowerCase(), invite.providerId]
+    );
+    if (existing.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Este profissional já possui uma conta ou o e-mail está em uso.' });
+    }
+
+    const userId = 'user-' + randomUUID();
+    const passwordHash = await bcrypt.hash(password, 12);
+    await client.query(
+      `INSERT INTO users (id,email,password_hash,name,role,tenant_id,provider_id,is_tenant_admin)
+       VALUES ($1,$2,$3,$4,'provider',$5,$6,FALSE)`,
+      [userId, String(invite.email).trim().toLowerCase(), passwordHash, String(invite.name), invite.tenantId, invite.providerId]
+    );
+    await client.query(
+      'UPDATE professional_access_invites SET consumed_at=NOW() WHERE id=$1 AND consumed_at IS NULL AND revoked_at IS NULL',
+      [invite.id]
+    );
+    await client.query('COMMIT');
+    account = {
+      id: userId,
+      email: String(invite.email).trim().toLowerCase(),
+      name: String(invite.name),
+      tenantId: String(invite.tenantId),
+      providerId: String(invite.providerId)
+    };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    const dbError = error as { code?: string };
+    if (dbError.code === '23505') return res.status(409).json({ error: 'Este profissional já possui uma conta ou o e-mail está em uso.' });
+    console.error('Professional invitation acceptance failed.');
+    return res.status(500).json({ error: 'Não foi possível ativar a conta.' });
+  } finally {
+    client.release();
+  }
+
+  if (!account) return res.status(400).json({ error: 'Este convite é inválido, expirou ou foi revogado.' });
+  try {
+    const secret = getJwtSecret();
+    const payload = {
+      userId: account.id, email: account.email, name: account.name,
+      role: 'provider', tenantId: account.tenantId, providerId: account.providerId
+    };
+    const accessToken = jwt.sign(payload, secret, { expiresIn: '30d' });
+    return res.status(201).json({
+      token: accessToken,
+      user: {
+        id: account.id, email: account.email, name: account.name,
+        role: 'provider', tenantId: account.tenantId, providerId: account.providerId
+      }
+    });
+  } catch {
+    return res.status(500).json({ error: 'Conta criada, mas não foi possível iniciar a sessão. Faça login.' });
+  }
+});
+
 // Auth: Login
 router.post('/auth/login', authRateLimiter, async (req, res) => {
   const { email, password } = req.body;
@@ -1349,8 +1438,12 @@ router.post('/auth/login', authRateLimiter, async (req, res) => {
   try {
     const normalizedEmail = email.toLowerCase().trim();
     const users = await query(
-      `SELECT id, email, password_hash AS "passwordHash", name, role, tenant_id AS "tenantId", provider_id AS "providerId" 
-       FROM users WHERE email = $1 LIMIT 1`,
+      `SELECT u.id, u.email, u.password_hash AS "passwordHash", u.name, u.role,
+              u.tenant_id AS "tenantId", u.provider_id AS "providerId",
+              p.active AS "providerActive", p.tenant_id AS "providerTenantId"
+         FROM users u
+         LEFT JOIN providers p ON p.id = u.provider_id
+        WHERE u.email = $1 LIMIT 1`,
       [normalizedEmail]
     );
     if (users.length === 0) {
@@ -1361,6 +1454,15 @@ router.post('/auth/login', authRateLimiter, async (req, res) => {
     const match = await bcrypt.compare(password, user.passwordHash);
     if (!match) {
       return res.status(401).json({ error: "Credenciais inválidas." });
+    }
+
+    // Provider access is only valid while the linked professional is active
+    // and both records agree on tenant ownership.
+    if (user.role === 'provider' &&
+        (typeof user.providerId !== 'string' || !user.providerId ||
+         user.providerActive !== true || !user.tenantId ||
+         user.providerTenantId !== user.tenantId)) {
+      return res.status(403).json({ error: "Acesso indisponível. O profissional está inativo ou sem vínculo válido." });
     }
 
     // Never issue tokens for unsupported database roles or incomplete provider identities.
