@@ -21,6 +21,7 @@
     "db:migrate:professional-access": "tsx src/scripts/run-professional-access-migration.ts up",
     "db:rollback:professional-access": "tsx src/scripts/run-professional-access-migration.ts down",
     "test:professional-access": "tsx --test src/scripts/migrations/professional-access.integration.test.ts",
+    "test:smtp-mailer": "tsx --test src/lib/smtp-mailer.test.ts",
     "test:db-config": "tsx --test src/lib/db-config.test.ts"
   },
   "dependencies": {
