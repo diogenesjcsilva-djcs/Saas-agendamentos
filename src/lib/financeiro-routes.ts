@@ -211,6 +211,15 @@ router.patch('/profissionais/:id', async (req: AuthenticatedRequest, res: Respon
     });
     const result = await pool.query('UPDATE providers SET ' + assignments.join(', ') + ' WHERE id=$1 AND tenant_id=$2 RETURNING ' + professionalColumns, values);
     if (!result.rowCount) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    if (entries.some(([key, value]) => (key === 'active' && value === false) || key === 'email')) {
+      await pool.query(
+        `UPDATE professional_access_invites
+            SET revoked_at=NOW()
+          WHERE provider_id=$1 AND tenant_id=$2
+            AND consumed_at IS NULL AND revoked_at IS NULL`,
+        [req.params.id, req.user!.tenantId]
+      );
+    }
     res.json({ ...result.rows[0], commissionDefault: Number(result.rows[0].commissionDefault) });
   } catch {
     res.status(500).json({ error: 'Não foi possível atualizar o profissional.' });
@@ -223,6 +232,13 @@ router.delete('/profissionais/:id', async (req: AuthenticatedRequest, res: Respo
     if (owner.rowCount) return res.status(409).json({ error: 'O administrador principal não pode ser desativado.' });
     const result = await pool.query('UPDATE providers SET active=FALSE WHERE id=$1 AND tenant_id=$2 RETURNING id, active', [req.params.id, req.user!.tenantId]);
     if (!result.rowCount) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    await pool.query(
+      `UPDATE professional_access_invites
+          SET revoked_at=NOW()
+        WHERE provider_id=$1 AND tenant_id=$2
+          AND consumed_at IS NULL AND revoked_at IS NULL`,
+      [req.params.id, req.user!.tenantId]
+    );
     res.json({ success: true, ...result.rows[0] });
   } catch {
     res.status(500).json({ error: 'Não foi possível desativar o profissional.' });
