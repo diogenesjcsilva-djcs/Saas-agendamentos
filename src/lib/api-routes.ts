@@ -1358,7 +1358,7 @@ router.post('/auth/accept-professional-invite', authRateLimiter, async (req, res
          FROM professional_access_invites i
          JOIN providers p ON p.id=i.provider_id AND p.tenant_id=i.tenant_id
         WHERE i.token_hash=$1
-        FOR UPDATE OF i`,
+        FOR UPDATE OF i, p`,
       [tokenHash]
     );
     const invite = invitation.rows[0];
