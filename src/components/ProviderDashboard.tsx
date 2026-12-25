@@ -62,7 +62,6 @@ import {
 import { motion } from "motion/react";
 import { addCalendarDays, getZonedDateTimeParts } from "../lib/timezone.js";
 import FinanceiroDashboard from "./FinanceiroDashboard.js";
-import FinanceiroDashboard from "./FinanceiroDashboard.js";
 import Button from "./ui/Button.js";
 import IconButton from "./ui/IconButton.js";
 import Input from "./ui/Input.js";
@@ -84,7 +83,6 @@ interface ProviderDashboardProps {
   onOnboardingComplete?: () => void;
   onProviderUpdate?: (updated: Provider) => void;
   onTenantUpdate?: (updated: Tenant) => void;
-  isTenantAdmin?: boolean;
   isTenantAdmin?: boolean;
 }
 
