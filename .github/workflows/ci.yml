@@ -77,8 +77,10 @@ jobs:
         run: npm run db:migrate:financeiro
       - name: Apply financeiro v2 migration in isolated PostgreSQL
         run: npm run db:migrate:financeiro:v2
-      - name: Verify financeiro constraints in isolated PostgreSQL
-        run: npm run test:financeiro && npm run test:financeiro:v2
+      - name: Apply professional access migration in isolated PostgreSQL
+        run: npm run db:migrate:professional-access
+      - name: Verify database constraints in isolated PostgreSQL
+        run: npm run test:financeiro && npm run test:financeiro:v2 && npm run test:professional-access
       - name: Start application
         run: |
           npm start > /tmp/scheduler-server.log 2>&1 &
