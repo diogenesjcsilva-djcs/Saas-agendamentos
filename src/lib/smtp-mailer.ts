@@ -136,16 +136,26 @@ export async function sendProfessionalInviteEmail(to: string, professionalName: 
 
   try {
     await new Promise<void>((resolve, reject) => {
-      const onError = (error: Error) => {
+      const cleanup = () => {
         socket.off('secureConnect', onSecureConnect);
+        socket.off('error', onError);
+        socket.off('timeout', onTimeout);
+      };
+      const onError = (error: Error) => {
+        cleanup();
         reject(new SmtpDeliveryError('tls_connect', safeErrorCode(error)));
       };
+      const onTimeout = () => {
+        cleanup();
+        reject(new SmtpDeliveryError('tls_connect', 'ETIMEDOUT'));
+      };
       const onSecureConnect = () => {
-        socket.off('error', onError);
+        cleanup();
         resolve();
       };
       socket.once('secureConnect', onSecureConnect);
       socket.once('error', onError);
+      socket.once('timeout', onTimeout);
     });
 
     const greeting = await greetingReply;
