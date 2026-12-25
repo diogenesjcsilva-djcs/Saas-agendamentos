@@ -13,6 +13,17 @@ const client = url ? new pg.Client({
 before(async () => { if (client) await client.connect(); });
 after(async () => { if (client) await client.end(); });
 
+async function expectRejectedInSavepoint(label: string, operation: () => Promise<unknown>, pattern: RegExp) {
+  assert.ok(client);
+  await client.query(`SAVEPOINT ${label}`);
+  try {
+    await assert.rejects(operation, pattern);
+  } finally {
+    await client.query(`ROLLBACK TO SAVEPOINT ${label}`);
+    await client.query(`RELEASE SAVEPOINT ${label}`);
+  }
+}
+
 test('professional access invitation schema enforces tenant ownership and one account per provider', { skip }, async () => {
   assert.ok(client);
   const schema = await client.query(`SELECT to_regclass('public.professional_access_invites') AS invites`);
@@ -52,23 +63,23 @@ test('professional access invitation schema enforces tenant ownership and one ac
       inviteId, tenantId, providerId, `provider-${suffix}@example.test`, tokenHash, adminId
     ]);
 
-    await assert.rejects(
-      () => client!.query(`INSERT INTO professional_access_invites
+    await expectRejectedInSavepoint('wrong_invite_tenant', () => client!.query(
+      `INSERT INTO professional_access_invites
         (id,tenant_id,provider_id,email,token_hash,expires_at,created_by_user_id)
-        VALUES ($1,$2,$3,$4,$5,NOW()+INTERVAL '1 hour',$6)`, [
+        VALUES ($1,$2,$3,$4,$5,NOW()+INTERVAL '1 hour',$6)`,
+      [
         `bad-${suffix}`, otherTenantId, providerId, `provider-${suffix}@example.test`,
         createHash('sha256').update(randomUUID()).digest('hex'), otherAdminId
-      ]),
-      /professional_access_invites_provider_tenant_fkey|foreign key/i
-    );
+      ]
+    ), /professional_access_invites_provider_tenant_fkey|foreign key/i);
 
-    await assert.rejects(
-      () => client!.query('INSERT INTO users (id,email,password_hash,name,role,tenant_id,provider_id) VALUES ($1,$2,$3,$4,$5,$6,$7)', [
+    await expectRejectedInSavepoint('duplicate_provider_user', () => client!.query(
+      'INSERT INTO users (id,email,password_hash,name,role,tenant_id,provider_id) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [
         `duplicate-user-${suffix}`, `duplicate-${suffix}@example.test`, 'not-used',
         'Duplicate provider account', 'provider', tenantId, providerId
-      ]),
-      /users_provider_id_unique_idx|duplicate key/i
-    );
+      ]
+    ), /users_provider_id_unique_idx|duplicate key/i);
 
     const stored = await client.query('SELECT token_hash FROM professional_access_invites WHERE id=$1', [inviteId]);
     assert.equal(stored.rows[0].token_hash.trim(), tokenHash);
