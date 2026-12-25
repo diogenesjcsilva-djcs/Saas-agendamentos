@@ -150,7 +150,8 @@ router.post('/profissionais/:id/convite', professionalInviteRateLimiter, async (
     if (parsedBase.protocol !== 'https:' && process.env.NODE_ENV === 'production') {
       throw new Error('APP_BASE_URL must use HTTPS in production.');
     }
-    parsedBase.searchParams.set('invite', inviteToken);
+    parsedBase.search = '';
+    parsedBase.hash = new URLSearchParams({ invite: inviteToken }).toString();
     await sendProfessionalInviteEmail(inviteEmail, inviteName, parsedBase.toString(), INVITE_TTL_HOURS);
     res.status(202).json({ success: true, accessStatus: 'pending', expiresInHours: INVITE_TTL_HOURS });
   } catch {
