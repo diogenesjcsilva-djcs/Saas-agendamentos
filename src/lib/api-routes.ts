@@ -1353,7 +1353,8 @@ router.post('/auth/accept-professional-invite', authRateLimiter, async (req, res
     await client.query('BEGIN');
     const invitation = await client.query(
       `SELECT i.id, i.email, i.tenant_id AS "tenantId", i.provider_id AS "providerId",
-              i.expires_at AS "expiresAt", i.consumed_at AS "consumedAt", i.revoked_at AS "revokedAt",
+              i.expires_at AS "expiresAt", i.expires_at > NOW() AS "isUnexpired",
+              i.consumed_at AS "consumedAt", i.revoked_at AS "revokedAt",
               p.name, p.email AS "providerEmail", p.active
          FROM professional_access_invites i
          JOIN providers p ON p.id=i.provider_id AND p.tenant_id=i.tenant_id
@@ -1363,7 +1364,7 @@ router.post('/auth/accept-professional-invite', authRateLimiter, async (req, res
     );
     const invite = invitation.rows[0];
     if (!invite || invite.consumedAt || invite.revokedAt ||
-        new Date(invite.expiresAt).getTime() <= Date.now() || invite.active !== true ||
+        invite.isUnexpired !== true || invite.active !== true ||
         String(invite.email).trim().toLowerCase() !== String(invite.providerEmail).trim().toLowerCase()) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: 'Este convite é inválido, expirou ou foi revogado.' });
