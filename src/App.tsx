@@ -432,19 +432,20 @@ export default function App() {
     try {
       const res = await login(authEmail, authPassword);
       localStorage.setItem("token", res.token);
-      setCurrentUser(res.user);
+      const authenticatedUser = (await getMe()).user;
+      setCurrentUser(authenticatedUser);
       setAuthModalOpen(false);
       setAuthEmail("");
       setAuthPassword("");
       
       // If logged in as provider, set view to provider and select correct provider profile
-      if (res.user.role === "provider") {
+      if (authenticatedUser.role === "provider") {
         setViewMode("provider");
-        let matchingProv = providers.find(p => p.id === res.user.providerId);
+        let matchingProv = providers.find(p => p.id === authenticatedUser.providerId);
         if (!matchingProv) {
-          const loadedProviders = await getProviders(res.user.tenantId || undefined);
+          const loadedProviders = await getProviders(authenticatedUser.tenantId || undefined);
           setProviders(loadedProviders);
-          matchingProv = loadedProviders.find(p => p.id === res.user.providerId);
+          matchingProv = loadedProviders.find(p => p.id === authenticatedUser.providerId);
         }
         if (matchingProv) {
           setSelectedProvider(matchingProv);
@@ -511,9 +512,10 @@ export default function App() {
 
   const handleTenantCreated = async (slug: string, token: string, user: any) => {
     localStorage.setItem("token", token);
-    setCurrentUser(user);
     
     try {
+      const authenticatedUser = (await getMe()).user;
+      setCurrentUser(authenticatedUser);
       const loadedTenants = await getTenants();
       setTenants(loadedTenants);
       const newTenant = loadedTenants.find(t => t.slug === slug);
@@ -522,7 +524,7 @@ export default function App() {
         
         const loadedProviders = await getProviders(newTenant.id);
         setProviders(loadedProviders);
-        const matchingProv = loadedProviders.find(p => p.id === user.providerId);
+        const matchingProv = loadedProviders.find(p => p.id === authenticatedUser.providerId);
         if (matchingProv) {
           setSelectedProvider(matchingProv);
         }
@@ -901,6 +903,7 @@ export default function App() {
                   <ProviderDashboard 
                   provider={selectedProvider} 
                   tenant={selectedTenant}
+                  isTenantAdmin={currentUser?.isTenantAdmin === true}
                   isNewOnboarding={isNewProviderOnboarding}
                   onOnboardingComplete={() => setIsNewProviderOnboarding(false)}
                   onProviderUpdate={(updated) => {

@@ -183,9 +183,63 @@ router.get('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Respo
   }
 });
 
+router.get('/fechamentos-comissao/previa', async (req: AuthenticatedRequest, res: Response) => {
+  const professionalId = req.query.professionalId;
+  const periodStart = req.query.periodStart;
+  const periodEnd = req.query.periodEnd;
+  if (typeof professionalId !== 'string' || !professionalId.trim() ||
+      !validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart) {
+    return res.status(400).json({ error: 'Profissional e período válidos são obrigatórios.' });
+  }
+  if ((Date.parse(periodEnd + 'T00:00:00Z') - Date.parse(periodStart + 'T00:00:00Z')) / 86400000 > 366) {
+    return res.status(400).json({ error: 'O período não pode ultrapassar 367 dias.' });
+  }
+  try {
+    const professional = await pool.query(
+      "SELECT id, time_zone, commission_default, active, ((NOW() AT TIME ZONE COALESCE(time_zone, 'America/Recife'))::date)::text AS today FROM providers WHERE id=$1 AND tenant_id=$2",
+      [professionalId, req.user!.tenantId]
+    );
+    if (!professional.rowCount || !professional.rows[0].active) {
+      return res.status(404).json({ error: 'Profissional ativo não encontrado.' });
+    }
+    const person = professional.rows[0];
+    const zone = person.time_zone || 'America/Recife';
+    if (periodEnd > String(person.today).slice(0, 10)) {
+      return res.status(400).json({ error: 'O fechamento não pode incluir datas futuras.' });
+    }
+    const overlap = await pool.query(
+      'SELECT id FROM commission_closures WHERE tenant_id=$1 AND professional_id=$2 AND period_start <= $4::date AND period_end >= $3::date LIMIT 1',
+      [req.user!.tenantId, professionalId, periodStart, periodEnd]
+    );
+    if (overlap.rowCount) {
+      return res.status(409).json({ error: 'O período já foi fechado ou se sobrepõe a um fechamento anterior.' });
+    }
+    const totals = await pool.query(
+      "SELECT COUNT(*)::int AS \"revenueCount\", COALESCE(SUM(t.amount_cents),0)::bigint AS \"revenueTotalCents\", COALESCE(SUM(ROUND(t.amount_cents * ROUND(COALESCE(rule.percentage,$6::numeric)*100) / 10000)),0)::bigint AS \"commissionTotalCents\" FROM transactions t CROSS JOIN LATERAL (SELECT (t.incurred_at AT TIME ZONE $5)::date AS local_date) d LEFT JOIN LATERAL (SELECT cr.percentage FROM commission_rules cr WHERE cr.tenant_id=t.tenant_id AND cr.professional_id=t.professional_id AND cr.effective_from <= d.local_date ORDER BY cr.effective_from DESC LIMIT 1) rule ON TRUE WHERE t.tenant_id=$1 AND t.professional_id=$2 AND t.type='receita' AND t.status='pago' AND t.incurred_at >= ($3::date::timestamp AT TIME ZONE $5) AND t.incurred_at < (($4::date + 1)::timestamp AT TIME ZONE $5)",
+      [req.user!.tenantId, professionalId, periodStart, periodEnd, zone, person.commission_default]
+    );
+    const totalsRow = totals.rows[0];
+    const revenueCount = Number(totalsRow.revenueCount);
+    const revenueTotalCents = Number(totalsRow.revenueTotalCents);
+    const commissionTotalCents = Number(totalsRow.commissionTotalCents);
+    if (!revenueCount) return res.status(409).json({ error: 'Não há receitas pagas no período.' });
+    if (!Number.isSafeInteger(commissionTotalCents) || commissionTotalCents <= 0 ||
+        commissionTotalCents > 2147483647 || revenueTotalCents > 2147483647) {
+      return res.status(409).json({ error: 'O total de comissão é zero ou excede o limite de um lançamento.' });
+    }
+    res.json({ professionalId, periodStart, periodEnd, revenueCount, revenueTotalCents, commissionTotalCents });
+  } catch {
+    res.status(500).json({ error: 'Não foi possível calcular a prévia do fechamento.' });
+  }
+});
+
 router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Response) => {
-  const { professionalId, periodStart, periodEnd } = req.body ?? {};
+  const { professionalId, periodStart, periodEnd, expectedRevenueTotalCents, expectedCommissionTotalCents } = req.body ?? {};
   if (typeof professionalId !== 'string' || !professionalId.trim() || !validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart) return res.status(400).json({ error: 'Profissional e período válidos são obrigatórios.' });
+  if ((expectedRevenueTotalCents !== undefined && (!Number.isSafeInteger(expectedRevenueTotalCents) || expectedRevenueTotalCents < 0)) ||
+      (expectedCommissionTotalCents !== undefined && (!Number.isSafeInteger(expectedCommissionTotalCents) || expectedCommissionTotalCents < 0))) {
+    return res.status(400).json({ error: 'Totais esperados da prévia são inválidos.' });
+  }
   if ((Date.parse(periodEnd + 'T00:00:00Z') - Date.parse(periodStart + 'T00:00:00Z')) / 86400000 > 366) return res.status(400).json({ error: 'O período não pode ultrapassar 367 dias.' });
 
   const client = await pool.connect();
@@ -212,6 +266,11 @@ router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Resp
     });
     const revenueTotalCents = items.reduce((s, i) => s + i.revenueCents, 0);
     const commissionTotalCents = items.reduce((s, i) => s + i.commissionCents, 0);
+    if ((expectedRevenueTotalCents !== undefined && expectedRevenueTotalCents !== revenueTotalCents) ||
+        (expectedCommissionTotalCents !== undefined && expectedCommissionTotalCents !== commissionTotalCents)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'As receitas ou regras mudaram desde a prévia. Calcule novamente antes de confirmar.' });
+    }
     if (!Number.isSafeInteger(commissionTotalCents) || commissionTotalCents <= 0 || commissionTotalCents > 2147483647 || revenueTotalCents > 2147483647) {
       await client.query('ROLLBACK');
       return res.status(409).json({ error: 'O total de comissão é zero ou excede o limite de um lançamento.' });
