@@ -1,47 +1,86 @@
 @import "tailwindcss";
 
 /* ===========================================================================
-   Design tokens — useagendeai
-   Single source of truth for the UI layer. Components consume these utilities
-   instead of inventing sizes, radii, shadows or semantic colours.
-
-   Nothing here changes layout on its own; it either creates a utility that
-   already existed in theory (--text-2xs, --text-3xs) or adds a semantic alias
-   over the existing palette.
+   Design tokens — UseAgendeAI
+   Single source of truth for shared UI primitives. Tenant accents are resolved
+   at runtime by src/theme/tenant.ts; brand colours remain independent.
    =========================================================================== */
 @theme {
-  /* --- Micro typography ---------------------------------------------------
-     The two micro levels the UI actually uses. Anything smaller than 10px is
-     unreadable at 1x, so there is no 3xs-below. */
-  --text-2xs: 0.6875rem; /* 11px */
+  /* Brand identity — platform UI (not tenant customisation). */
+  --color-brand: #4f46e5;
+  --color-brand-strong: #4338ca;
+  --color-brand-soft: #eef2ff;
+
+  /* Semantic text and surfaces. */
+  --color-text-primary: #1e293b;
+  --color-text-secondary: #475569;
+  --color-muted: #64748b;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-surface-sunken: #f1f5f9;
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+
+  /* Typography scale. Micro sizes are reserved for auxiliary metadata only. */
+  --text-page-title: 1.75rem;
+  --text-page-title--line-height: 2.125rem;
+  --text-section-title: 1.25rem;
+  --text-section-title--line-height: 1.75rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.375rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem; /* 10px */
+  --text-3xs: 0.625rem;
   --text-3xs--line-height: 0.875rem;
 
-  /* --- Semantic surfaces (light, slate-based) ----------------------------- */
-  --color-surface: #ffffff;
-  --color-surface-muted: #f8fafc; /* slate-50  */
-  --color-surface-sunken: #f1f5f9; /* slate-100 */
-  --color-line: #e2e8f0; /* slate-200 — default hairline */
-  --color-line-strong: #cbd5e1; /* slate-300 — emphasised divider */
-  --color-muted: #64748b; /* slate-500 — secondary text */
-
-  /* --- Radii: two levels only -------------------------------------------- */
-  --radius-control: 0.75rem; /* 12px — inputs, buttons, chips */
-  --radius-card: 1rem; /* 16px — cards, panels, modals */
-
-  /* --- Elevation: two levels only ---------------------------------------- */
+  /* Shared shape and elevation. */
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
   --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
   --shadow-overlay: 0 24px 48px -12px rgb(15 23 42 / 0.28);
 
-  /* --- Tenant accent (the establishment's own colour) ---------------------
-     One palette per establishment, resolved at runtime: src/theme/tenant.ts
-     is the single source for the four palettes, and writes these same
-     properties onto the element that opens the tenant scope. The values below
-     are only the default (indigo) so the utilities keep working outside a
-     tenant — home page, registration — instead of resolving to nothing.
-     Keep in sync with TENANT_THEME_PALETTES.indigo. */
-  --tenant-accent: oklch(51.1% 0.262 276.966); /* indigo-600 */
-  --tenant-accent-strong: oklch(45.7% 0.24 277.023); /* indigo-700 */
-  --tenant-accent-soft: oklch(96.2% 0.018 272.314); /* indigo-50  */
+  /* Default tenant accent. Keep in sync with TENANT_THEME_PALETTES.indigo. */
+  --tenant-accent: oklch(51.1% 0.262 276.966);
+  --tenant-accent-strong: oklch(45.7% 0.24 277.023);
+  --tenant-accent-soft: oklch(96.2% 0.018 272.314);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    min-width: 320px;
+    color: var(--color-text-primary);
+    background-color: var(--color-surface-muted);
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+      "Segoe UI", sans-serif;
+    font-size: var(--text-body);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    color: #312e81;
+    background-color: #e0e7ff;
+  }
 }

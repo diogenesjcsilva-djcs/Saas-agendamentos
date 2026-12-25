@@ -849,7 +849,7 @@ export default function ClientPortal({
 
       {/* Progress Steps Indicator (4-Step Streamlined Flow) */}
       {activeTab === "new" && step < 4 && (
-        <div className="px-8 py-4 bg-gray-50/50 border-b border-gray-100 flex items-center justify-between text-xs font-medium text-gray-500">
+        <div className="px-3 py-4 sm:px-6 lg:px-8 bg-gray-50/50 border-b border-gray-100 flex items-center justify-between text-xs font-medium text-gray-500">
           <div className="flex items-center gap-4 w-full justify-center md:justify-start flex-wrap">
             <span className={`pb-1 flex items-center gap-1.5 ${step === 1 ? "text-[var(--tenant-accent)] font-bold border-b-2 border-[var(--tenant-accent)]" : step > 1 ? "text-gray-900 font-semibold" : ""}`}>
               {step > 1 ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : null}
@@ -869,7 +869,7 @@ export default function ClientPortal({
       )}
 
       {/* Main Tab Content */}
-      <div className="p-8">
+      <div className="min-w-0 p-3 sm:p-6 lg:p-8">
         {error && (
           <Alert variant="error" size="md" icon={AlertCircle} className="mb-6">
             {error}
@@ -897,7 +897,7 @@ export default function ClientPortal({
                   </div>
 
                   {/* Services Grid (Strictly filtered by selected provider) */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid min-w-0 grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
                     {filteredServices.length === 0 ? (
                       <EmptyState size="sm" className="col-span-full">
                         <AlertCircle className="w-10 h-10 stroke-1 mx-auto text-amber-500" />
@@ -909,12 +909,14 @@ export default function ClientPortal({
                         const icon = getServiceIcon(service.name);
 
                         return (
-                          <div
+                          <button
+                            type="button"
                             key={service.id}
+                            aria-pressed={isSelected}
                             onClick={() => handleSelectService(service)}
-                            className={`p-5 rounded-2xl border-2 transition-all cursor-pointer flex gap-4 items-start ${isSelected
+                            className={`group w-full min-w-0 text-left p-4 sm:p-5 rounded-2xl border-2 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--tenant-accent)] flex gap-3 sm:gap-4 items-start ${isSelected
                                 ? "border-[var(--tenant-accent)] bg-[var(--tenant-accent-soft)] shadow-md"
-                                : "border-gray-200 hover:border-[var(--tenant-accent)] hover:shadow-md hover:translate-y-[-2px] bg-white group"
+                                : "border-gray-200 hover:border-[var(--tenant-accent)] hover:shadow-md hover:translate-y-[-2px] bg-white"
                               }`}
                           >
                             <span className="text-3xl p-3 bg-gray-50 rounded-xl border border-gray-100 shrink-0 select-none shadow-sm group-hover:scale-105 transition-transform">
@@ -939,7 +941,7 @@ export default function ClientPortal({
                                 </span>
                               </div>
                             </div>
-                          </div>
+                          </button>
                         );
                       })
                     )}
@@ -1004,7 +1006,7 @@ export default function ClientPortal({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-500 uppercase tracking-wider pb-2 border-b border-gray-50">
+                      <div className="grid min-w-0 grid-cols-7 gap-0.5 text-center text-[10px] font-bold text-gray-500 uppercase tracking-wider pb-2 border-b border-gray-50">
                         <span>Dom</span>
                         <span>Seg</span>
                         <span>Ter</span>
@@ -1014,7 +1016,7 @@ export default function ClientPortal({
                         <span>Sáb</span>
                       </div>
 
-                      <div className="grid grid-cols-7 gap-1 text-center">
+                      <div className="grid min-w-0 grid-cols-7 gap-0.5 text-center">
                         {Array.from({ length: firstDayOfMonth(currentMonth) }).map((_, i) => (
                           <div key={`empty-${i}`} className="aspect-square"></div>
                         ))}
@@ -1038,7 +1040,7 @@ export default function ClientPortal({
                               aria-pressed={isSelected}
                               aria-label={formatDateHuman(dateStr)}
                               onClick={() => selectDateHandler(day)}
-                              className={`min-h-11 aspect-square flex items-center justify-center rounded-xl text-xs font-medium transition-all cursor-pointer ${isPast
+                              className={`min-h-10 min-w-0 aspect-square flex items-center justify-center rounded-lg sm:rounded-xl text-xs font-medium transition-all cursor-pointer ${isPast
                                   ? "text-gray-400 cursor-not-allowed"
                                   : isSelected
                                     ? "bg-[var(--tenant-accent)] text-white shadow-md font-bold scale-105"
@@ -1203,7 +1205,7 @@ export default function ClientPortal({
                     </div>
 
                     {/* Booking Summary Box */}
-                    <section className="md:col-span-5 self-start space-y-4 rounded-2xl bg-gray-50 p-6">
+                    <section className="md:col-span-5 self-start space-y-4 rounded-2xl bg-gray-50 p-4 sm:p-6">
                       <h3 className="font-bold text-slate-900 text-sm border-b border-gray-200 pb-2">Resumo da Reserva</h3>
 
                       <div className="space-y-3 text-xs">

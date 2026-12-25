@@ -512,6 +512,13 @@ export default function ProviderDashboard({
     )
     .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
 
+  // Action-oriented overview metrics use the provider's local calendar day.
+  const todayBookingsCount = activeBookings.filter(b =>
+    Number.isFinite(Date.parse(b.startsAt)) &&
+    getZonedDateTimeParts(new Date(b.startsAt), providerTimeZone).date === todayInProviderZone
+  ).length;
+  const pendingBookingsCount = bookings.filter(b => b.status === "pending").length;
+
   // Filtered Bookings for the Bookings Tab
   const filteredBookings = bookings.filter(b => {
     const matchStatus = bookingFilterStatus === "all" || b.status === bookingFilterStatus;
@@ -752,40 +759,67 @@ export default function ProviderDashboard({
         {/* ========================================= TAB: OVERVIEW ========================================= */}
         {activeTab === "overview" && (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <h1 className="text-xl font-bold text-slate-900">Dashboard do Prestador</h1>
-                <p className="text-xs text-gray-500 mt-0.5">Visão unificada de seus atendimentos, faturamento e desempenho comercial.</p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[var(--tenant-accent)]">Visão geral</p>
+                <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Olá, {provider.name.split(" ")[0]}</h1>
+                <p className="mt-1 text-sm text-gray-500">Acompanhe sua agenda e os principais indicadores do seu atendimento.</p>
               </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("bookings")}
+                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--tenant-accent)] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:w-auto"
+              >
+                <CalendarCheck className="h-4 w-4" />
+                Ver agendamentos
+              </button>
             </div>
 
             {/* Statistics Cards */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3 sm:gap-4">
               <Card elevation="none" padding="md" className="min-w-0 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Faturamento Estimado</span>
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Receita potencial</span>
                   <DollarSign className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
-                <h3 className="whitespace-nowrap text-xl font-black tracking-tight text-slate-900 font-mono sm:text-2xl">{formatPrice(totalRevenue)}</h3>
-                <p className="text-3xs leading-relaxed text-gray-500">Soma dos agendamentos confirmados/concluídos</p>
+                <h3 className="break-words text-xl font-black tracking-tight text-slate-900 font-mono sm:text-2xl">{formatPrice(totalRevenue)}</h3>
+                <p className="text-xs leading-relaxed text-gray-500">Agendamentos não cancelados</p>
               </Card>
 
               <Card elevation="none" padding="md" className="min-w-0 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Total de Agendamentos</span>
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Agendamentos ativos</span>
                   <Users className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{activeBookings.length}</h3>
-                <p className="text-3xs leading-relaxed text-gray-500">Volume de clientes agendados ativos</p>
+                <p className="text-xs leading-relaxed text-gray-500">Reservas não canceladas</p>
               </Card>
 
               <Card elevation="none" padding="md" className="min-w-0 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Serviços Oferecidos</span>
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Atendimentos hoje</span>
+                  <CalendarIcon className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
+                </div>
+                <h3 className="text-2xl font-black text-slate-900 font-mono">{todayBookingsCount}</h3>
+                <p className="text-xs leading-relaxed text-gray-500">No fuso horário do estabelecimento</p>
+              </Card>
+
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Aguardando confirmação</span>
+                  <AlertTriangle className="h-5 w-5 shrink-0 text-amber-500" />
+                </div>
+                <h3 className="text-2xl font-black text-slate-900 font-mono">{pendingBookingsCount}</h3>
+                <p className="text-xs leading-relaxed text-gray-500">Precisam da sua atenção</p>
+              </Card>
+
+              <Card elevation="none" padding="md" className="min-w-0 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="min-w-0 text-xs leading-snug text-gray-500 font-medium">Serviços oferecidos</span>
                   <Clock3 className="h-5 w-5 shrink-0 text-[var(--tenant-accent)]" />
                 </div>
                 <h3 className="text-2xl font-black text-slate-900 font-mono">{services.length}</h3>
-                <p className="text-3xs leading-relaxed text-gray-500">Quantidade de modalidades criadas</p>
+                <p className="text-xs leading-relaxed text-gray-500">Serviços disponíveis para reserva</p>
               </Card>
             </div>
 
@@ -811,7 +845,19 @@ export default function ProviderDashboard({
 
             {/* Quick Upcoming Appointments List */}
             <Card padding="lg" elevation="none" className="space-y-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">Agendamentos Próximos</h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Próximos agendamentos</h2>
+                  <p className="mt-0.5 text-xs text-gray-500">Seus próximos atendimentos pendentes ou confirmados.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("bookings")}
+                  className="inline-flex min-h-9 items-center justify-center rounded-lg px-3 text-xs font-semibold text-[var(--tenant-accent-strong)] transition-colors hover:bg-[var(--tenant-accent-soft)]"
+                >
+                  Ver todos
+                </button>
+              </div>
               {upcomingBookings.length === 0 ? (
                 <EmptyState size="xs" bordered={false}>Nenhum agendamento futuro confirmado ou pendente.</EmptyState>
               ) : (
@@ -822,7 +868,10 @@ export default function ProviderDashboard({
                     return (
                       <div key={b.id} className="p-4 bg-gray-50 border border-gray-200 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div className="space-y-1">
-                          <span className="font-bold text-slate-900 text-sm">{b.clientName}</span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-slate-900 text-sm">{b.clientName}</span>
+                            {getStatusBadge(b.status)}
+                          </div>
                           <div className="flex flex-wrap items-center gap-3 text-gray-500">
                             <span>📱 {b.clientPhone}</span>
                             <span>📧 {b.clientEmail}</span>
