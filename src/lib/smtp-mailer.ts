@@ -12,7 +12,7 @@ function getSmtpConfig(): SmtpConfig {
   const host = process.env.SMTP_HOST || 'smtp.gmail.com';
   const port = Number(process.env.SMTP_PORT || 465);
   const username = process.env.SMTP_USER;
-  const password = process.env.SMTP_PASS;
+  const password = process.env.SMTP_PASS?.replace(/\\s+/g, '');
   const from = process.env.SMTP_FROM || username;
 
   if (process.env.SMTP_SECURE !== 'true' || !Number.isInteger(port) || port < 1 || port > 65535 ||
