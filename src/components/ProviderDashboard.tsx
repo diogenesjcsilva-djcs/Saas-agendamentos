@@ -720,6 +720,23 @@ export default function ProviderDashboard({
             </Button>
           )}
 
+          {isTenantAdmin && (
+            <Button
+              variant="none"
+              size="none"
+              onClick={() => setActiveTab("financeiro")}
+              aria-current={activeTab === "financeiro" ? "page" : undefined}
+              className={`min-h-11 px-4 py-2.5 rounded-xl text-xs font-semibold gap-2.5 justify-start text-left md:w-full whitespace-nowrap shrink-0 ${
+                activeTab === "financeiro"
+                  ? "bg-[var(--tenant-accent)] text-white shadow-md"
+                  : "text-gray-500 hover:text-slate-900 hover:bg-gray-100"
+              }`}
+            >
+              <DollarSign className="w-4 h-4 shrink-0" />
+              Financeiro
+            </Button>
+          )}
+
           <Button
             variant="none"
             size="none"
@@ -1771,6 +1788,8 @@ export default function ProviderDashboard({
             </form>
           </div>
         )}
+
+        {activeTab === "financeiro" && isTenantAdmin && <FinanceiroDashboard />}
 
         {activeTab === "financeiro" && isTenantAdmin && <FinanceiroDashboard />}
       </div>
