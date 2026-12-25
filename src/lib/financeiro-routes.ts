@@ -101,17 +101,20 @@ router.post('/profissionais/:id/convite', professionalInviteRateLimiter, async (
     );
     if (!provider.rowCount) {
       await client.query('ROLLBACK');
+      client.release();
       return res.status(404).json({ error: 'Profissional ativo não encontrado neste estabelecimento.' });
     }
     const person = provider.rows[0];
     const linked = await client.query('SELECT id FROM users WHERE provider_id=$1 LIMIT 1', [person.id]);
     if (linked.rowCount) {
       await client.query('ROLLBACK');
+      client.release();
       return res.status(409).json({ error: 'Este profissional já possui uma conta de acesso.' });
     }
     const emailOwner = await client.query('SELECT id FROM users WHERE email=$1 LIMIT 1', [String(person.email).trim().toLowerCase()]);
     if (emailOwner.rowCount) {
       await client.query('ROLLBACK');
+      client.release();
       return res.status(409).json({ error: 'Este e-mail já está vinculado a outra conta.' });
     }
     inviteToken = randomBytes(32).toString('base64url');
