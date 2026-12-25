@@ -34,7 +34,11 @@ const professionalColumns = 'id, tenant_id AS "tenantId", category_id AS "catego
 router.get('/profissionais', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const result = await pool.query(
-      `SELECT ${professionalColumns.split(', ').map(column => 'p.' + column.split(' AS ')[0] + (column.includes(' AS ') ? ' AS ' + column.split(' AS ')[1] : '')).join(', ')},
+      `SELECT p.id, p.tenant_id AS "tenantId", p.category_id AS "categoryId",
+              p.name, p.email, p.bio, p.avatar_url AS "avatarUrl",
+              p.service_location_type AS "serviceLocationType",
+              COALESCE(p.time_zone, 'America/Recife') AS "timeZone",
+              p.commission_default AS "commissionDefault", p.active,
               CASE
                 WHEN u.id IS NOT NULL THEN CASE WHEN p.active THEN 'active' ELSE 'disabled' END
                 WHEN i.consumed_at IS NOT NULL THEN 'accepted'
