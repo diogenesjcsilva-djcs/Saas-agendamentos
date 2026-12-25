@@ -29,6 +29,8 @@ jobs:
         run: npm run test:timezone
       - name: PostgreSQL connection configuration tests
         run: npm run test:db-config
+      - name: SMTP invitation mailer safety tests
+        run: npm run test:smtp-mailer
       - name: Production build
         run: npm run build
 
