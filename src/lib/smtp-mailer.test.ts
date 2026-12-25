@@ -29,9 +29,9 @@ test('invitation mailer refuses to send without explicit TLS SMTP configuration'
 });
 
 test('SMTP multiline replies are complete only when the final response line arrives', () => {
-  assert.equal(parseSmtpReply('250-smtp.gmail.com\\r\\n250-AUTH LOGIN\\r\\n'), null);
-  assert.equal(parseSmtpReply('250-smtp.gmail.com\\r\\n250-AUTH LOGIN\\r\\n250 SIZE 35882577\\r\\n'), 250);
-  assert.equal(parseSmtpReply('535 5.7.8 Username and Password not accepted\\r\\n'), 535);
+  assert.equal(parseSmtpReply('250-smtp.gmail.com\r\n250-AUTH LOGIN\r\n'), null);
+  assert.equal(parseSmtpReply('250-smtp.gmail.com\r\n250-AUTH LOGIN\r\n250 SIZE 35882577\r\n'), 250);
+  assert.equal(parseSmtpReply('535 5.7.8 Username and Password not accepted\r\n'), 535);
 });
 
 test('SMTP diagnostic errors expose only a safe phase and protocol/error code', () => {
