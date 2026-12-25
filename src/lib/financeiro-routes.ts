@@ -3,7 +3,7 @@ import { NextFunction, Response, Router } from 'express';
 import { pool } from './db.js';
 import { authMiddleware, AuthenticatedRequest } from './auth-middleware.js';
 import { createRateLimiter } from './rate-limiter.js';
-import { sendProfessionalInviteEmail } from './smtp-mailer.js';
+import { sendProfessionalInviteEmail, SmtpDeliveryError } from './smtp-mailer.js';
 
 const router = Router();
 const professionalInviteRateLimiter = createRateLimiter(60 * 60 * 1000, 5, 'Muitos convites enviados. Aguarde antes de tentar novamente.', 'professional-invite');
@@ -154,12 +154,15 @@ router.post('/profissionais/:id/convite', professionalInviteRateLimiter, async (
     parsedBase.hash = new URLSearchParams({ invite: inviteToken }).toString();
     await sendProfessionalInviteEmail(inviteEmail, inviteName, parsedBase.toString(), INVITE_TTL_HOURS);
     res.status(202).json({ success: true, accessStatus: 'pending', expiresInHours: INVITE_TTL_HOURS });
-  } catch {
+  } catch (error) {
     await pool.query(
       'UPDATE professional_access_invites SET revoked_at=NOW() WHERE id=$1 AND consumed_at IS NULL',
       [inviteId]
     ).catch(() => undefined);
-    console.error('Professional invitation email delivery failed.');
+    const diagnostic = error instanceof SmtpDeliveryError
+      ? { phase: error.phase, code: error.code }
+      : { phase: 'configuration', code: 'APP_BASE_URL_INVALID' };
+    console.error('Professional invitation email delivery failed.', diagnostic);
     res.status(503).json({ error: 'Não foi possível enviar o convite. Verifique a configuração de e-mail e tente novamente.' });
   }
 });
