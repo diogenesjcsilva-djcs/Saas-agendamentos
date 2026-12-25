@@ -17,7 +17,8 @@
     "db:sanitize": "tsx src/scripts/sanitize.ts",
     "db:migrate:financeiro:v2": "tsx src/scripts/run-financeiro-v2-migration.ts up",
     "db:rollback:financeiro:v2": "tsx src/scripts/run-financeiro-v2-migration.ts down",
-    "test:financeiro:v2": "tsx --test src/scripts/migrations/financeiro-v2.integration.test.ts"
+    "test:financeiro:v2": "tsx --test src/scripts/migrations/financeiro-v2.integration.test.ts",
+    "test:db-config": "tsx --test src/lib/db-config.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
