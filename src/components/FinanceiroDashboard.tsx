@@ -40,7 +40,7 @@ export default function FinanceiroDashboard() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<ProfessionalForm>(emptyForm);
   const [rulePercentage, setRulePercentage] = useState("0");
-  const [ruleDate, setRuleDate] = useState(todayLocal());
+  const [ruleDate, setRuleDate] = useState(todayInZone());
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [preview, setPreview] = useState<CommissionPreview | null>(null);
@@ -296,7 +296,7 @@ export default function FinanceiroDashboard() {
         <form onSubmit={calculatePreview} className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-3 sm:items-end">
           <label className="space-y-1 text-sm font-medium text-slate-700">Profissional<select required value={selectedProfessional} onChange={e => { setSelectedProfessional(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3"><option value="">Selecione</option>{activeProfessionals.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <label className="space-y-1 text-sm font-medium text-slate-700">Início do período<input required type="date" max={professionalToday} value={periodStart} onChange={e => { setPeriodStart(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
-          <label className="space-y-1 text-sm font-medium text-slate-700">Fim do período<input required type="date" max={todayLocal()} min={periodStart || undefined} value={periodEnd} onChange={e => { setPeriodEnd(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
+          <label className="space-y-1 text-sm font-medium text-slate-700">Fim do período<input required type="date" max={professionalToday} min={periodStart || undefined} value={periodEnd} onChange={e => { setPeriodEnd(e.target.value); setPreview(null); }} className="min-h-11 w-full rounded-xl border border-slate-200 px-3" /></label>
           <div className="sm:col-span-3 flex justify-end"><button disabled={saving || !selectedProfessional} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white disabled:opacity-50"><Calculator className="h-4 w-4" /> {saving ? "Calculando..." : "Calcular prévia"}</button></div>
         </form>
         {preview && <div className="space-y-4 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4">
