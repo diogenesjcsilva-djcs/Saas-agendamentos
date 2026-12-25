@@ -1061,7 +1061,14 @@ function MainApp() {
 
 
 export default function App() {
-  const inviteToken = new URLSearchParams(window.location.search).get("invite") || "";
-  if (inviteToken) return <AcceptProfessionalInvite token={inviteToken} />;
+  const queryToken = new URLSearchParams(window.location.search).get("invite") || "";
+  const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get("invite") || "";
+  const inviteToken = fragmentToken || queryToken;
+
+  if (inviteToken) {
+    // Keep invitation credentials out of the address bar and browser history.
+    window.history.replaceState(null, "", window.location.pathname);
+    return <AcceptProfessionalInvite token={inviteToken} />;
+  }
   return <MainApp />;
 }
