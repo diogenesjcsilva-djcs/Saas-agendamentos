@@ -49,12 +49,12 @@ async function createProfessional(token, label, suffix) {
   return result.data;
 }
 
-async function seedInvite({ tenantId, providerId, creatorId, email, token, expiry = "NOW()+INTERVAL '1 hour'", revoked = false }) {
+async function seedInvite({ tenantId, providerId, creatorId, email, token, expiry = "NOW()+INTERVAL '1 hour'", createdAt = 'NOW()', revoked = false }) {
   const tokenHash = createHash('sha256').update(token).digest('hex');
   await db.query(
     `INSERT INTO professional_access_invites
-      (id,tenant_id,provider_id,email,token_hash,expires_at,revoked_at,created_by_user_id)
-     VALUES ($1,$2,$3,$4,$5,${expiry},${revoked ? 'NOW()' : 'NULL'},$6)`,
+      (id,tenant_id,provider_id,email,token_hash,expires_at,created_at,revoked_at,created_by_user_id)
+     VALUES ($1,$2,$3,$4,$5,${expiry},${createdAt},${revoked ? 'NOW()' : 'NULL'},$6)`,
     ['invite-' + randomUUID(), tenantId, providerId, email, tokenHash, creatorId]
   );
 }
@@ -110,7 +110,7 @@ test('professional invitation activates a tenant-bound account once and blocks i
   const expiredToken = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '').slice(0, 8);
   await seedInvite({
     tenantId: tenantA.tenant.id, providerId: expiredProfessional.id, creatorId: ownerA.userId,
-    email: expiredProfessional.email, token: expiredToken, expiry: "NOW()-INTERVAL '1 hour'"
+    email: expiredProfessional.email, token: expiredToken, expiry: "NOW()-INTERVAL '1 hour'", createdAt: "NOW()-INTERVAL '2 hours'"
   });
   const expired = await request('/auth/accept-professional-invite', {
     method: 'POST', body: { token: expiredToken, password: 'Professional-Own-Password-2026!' }
