@@ -74,6 +74,13 @@ test('professional invitation activates a tenant-bound account once and blocks i
   });
   assert.equal(crossTenantInvite.response.status, 404, JSON.stringify(crossTenantInvite.data));
 
+  const unavailableMailer = await request(`/financeiro/profissionais/${professional.id}/convite`, {
+    method: 'POST', token: tenantA.token
+  });
+  assert.equal(unavailableMailer.response.status, 503, JSON.stringify(unavailableMailer.data));
+  const afterFailedDelivery = await request('/financeiro/profissionais', { token: tenantA.token });
+  assert.equal(afterFailedDelivery.data.find(item => item.id === professional.id).accessStatus, 'revoked');
+
   const token = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '').slice(0, 8);
   await seedInvite({
     tenantId: tenantA.tenant.id,
