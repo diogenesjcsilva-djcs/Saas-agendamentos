@@ -866,7 +866,8 @@ router.get('/slots', async (req, res) => {
   try {
     // 1. Fetch Service
     const services = await query<Service>(
-      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price 
+      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price,
+              ROUND(price * 100)::INTEGER AS "priceCents"
        FROM services WHERE id = $1 LIMIT 1`,
       [serviceId]
     );
@@ -1053,7 +1054,8 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
 
     // 1. Fetch Service
     const serviceRes = await client.query(
-      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price 
+      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price,
+              ROUND(price * 100)::INTEGER AS "priceCents"
        FROM services WHERE id = $1 LIMIT 1`,
       [serviceId]
     );
@@ -1066,6 +1068,11 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
     if (service.providerId !== providerId) {
       await client.query('ROLLBACK');
       return res.status(400).json({ error: "O serviço não pertence ao profissional informado." });
+    }
+    const servicePriceCents = Number(service.priceCents);
+    if (!Number.isSafeInteger(servicePriceCents) || servicePriceCents <= 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: "O preço configurado para este serviço é inválido para cobrança." });
     }
     const serviceDurationMinutes = Number(service.durationMinutes);
     const serviceBufferMinutes = Number(service.bufferMinutes) || 0;
@@ -1080,12 +1087,16 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
     const endObj = new Date(startObj.getTime() + serviceDurationMinutes * 60 * 1000);
     const endsAt = endObj.toISOString();
     const providerResult = await client.query(
-      `SELECT COALESCE(time_zone, 'America/Recife') AS "timeZone" FROM providers WHERE id = $1 LIMIT 1`,
+      `SELECT tenant_id AS "tenantId", COALESCE(time_zone, 'America/Recife') AS "timeZone" FROM providers WHERE id = $1 LIMIT 1`,
       [providerId]
     );
     if (providerResult.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: "Profissional não encontrado." });
+    }
+    if (!providerResult.rows[0].tenantId) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: "O profissional não está vinculado a um estabelecimento válido." });
     }
     const timeZone = providerResult.rows[0].timeZone || "America/Recife";
     const localStart = getZonedDateTimeParts(startObj, timeZone);
@@ -1160,13 +1171,15 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
     // 3. Insert new booking
     const newId = "booking-" + randomUUID();
     const insertRes = await client.query(
-      `INSERT INTO bookings (id, provider_id, service_id, starts_at, ends_at, client_name, client_email, client_phone, status, notes, client_user_id) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) 
+      `INSERT INTO bookings (id, provider_id, service_id, tenant_id, service_price_cents, starts_at, ends_at, client_name, client_email, client_phone, status, notes, client_user_id) 
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) 
        RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes, client_user_id AS "clientUserId"`,
       [
         newId,
         providerId,
         serviceId,
+        providerResult.rows[0].tenantId,
+        servicePriceCents,
         startsAt,
         endsAt,
         clientName.trim(),
@@ -1195,7 +1208,7 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
   }
 });
 
-// 11. Update booking status
+// 11. Update booking status and synchronize the financial transaction atomically.
 router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, res) => {
   const { status } = req.body;
   const allowedStatuses = new Set(['pending', 'confirmed', 'completed', 'cancelled']);
@@ -1204,25 +1217,31 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
   }
 
   const user = req.user;
-  if (!user) {
-    return res.status(401).json({ error: "Não autorizado." });
-  }
+  if (!user) return res.status(401).json({ error: "Não autorizado." });
 
+  const client = await pool.connect();
+  let transactionOpen = false;
   try {
-    const bookingRows = await query<any>(
-      `SELECT provider_id AS "providerId", client_user_id AS "clientUserId", status FROM bookings WHERE id = $1`,
+    await client.query('BEGIN');
+    transactionOpen = true;
+
+    // Lock the booking before validating its state to serialize concurrent transitions.
+    const bookingResult = await client.query(
+      `SELECT id, provider_id AS "providerId", tenant_id AS "tenantId",
+              service_price_cents AS "servicePriceCents",
+              client_user_id AS "clientUserId", status, starts_at AS "startsAt"
+       FROM bookings WHERE id = $1 FOR UPDATE`,
       [req.params.id]
     );
-    if (bookingRows.length === 0) {
+    if (bookingResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
       return res.status(404).json({ error: "Agendamento não encontrado." });
     }
-    const booking = bookingRows[0];
+    const booking = bookingResult.rows[0];
 
-    // Authorization is based on both ownership and an explicit state machine.
-    // Terminal states (completed/cancelled) cannot be reopened or changed.
     const currentStatus = booking.status;
     let transitionAllowed = false;
-
     if (user.role === 'client') {
       transitionAllowed =
         user.userId === booking.clientUserId &&
@@ -1230,41 +1249,101 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
         ['pending', 'confirmed'].includes(currentStatus);
     } else if (user.role === 'provider') {
       if (!user.providerId || user.providerId !== booking.providerId) {
+        await client.query('ROLLBACK');
+        transactionOpen = false;
         return res.status(403).json({ error: "Não autorizado a alterar este agendamento." });
       }
       transitionAllowed =
         (currentStatus === 'pending' && ['confirmed', 'cancelled'].includes(status)) ||
-        (currentStatus === 'confirmed' && ['completed', 'cancelled'].includes(status));
+        (currentStatus === 'confirmed' && ['completed', 'cancelled'].includes(status)) ||
+        // A provider may cancel a completed booking as a refund/reversal action.
+        (currentStatus === 'completed' && status === 'cancelled');
     } else {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
       return res.status(403).json({ error: "Papel sem permissão para alterar agendamentos." });
     }
 
     if (!transitionAllowed) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
       return res.status(409).json({ error: "Transição de status não permitida para o estado atual do agendamento." });
     }
 
-    const rows = await query<Booking>(
+    if (status === 'completed' &&
+        (!Number.isSafeInteger(Number(booking.servicePriceCents)) || Number(booking.servicePriceCents) <= 0 ||
+         !booking.tenantId)) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
+      return res.status(409).json({ error: "O agendamento não possui preço ou estabelecimento válido para gerar a receita." });
+    }
+
+    const updateResult = await client.query(
       `UPDATE bookings SET status = $1
        WHERE id = $2 AND status = $5
          AND (($3 = 'client' AND client_user_id = $6 AND $1 = 'cancelled')
            OR ($3 = 'provider' AND provider_id = $4
              AND (($5 = 'pending' AND $1 IN ('confirmed', 'cancelled'))
-               OR ($5 = 'confirmed' AND $1 IN ('completed', 'cancelled')))))
-       RETURNING id, provider_id AS "providerId", service_id AS "serviceId", starts_at AS "startsAt", ends_at AS "endsAt", client_name AS "clientName", client_email AS "clientEmail", client_phone AS "clientPhone", status, notes`,
+               OR ($5 = 'confirmed' AND $1 IN ('completed', 'cancelled'))
+               OR ($5 = 'completed' AND $1 = 'cancelled'))))
+       RETURNING id, provider_id AS "providerId", service_id AS "serviceId",
+                 starts_at AS "startsAt", ends_at AS "endsAt",
+                 client_name AS "clientName", client_email AS "clientEmail",
+                 client_phone AS "clientPhone", status, notes`,
       [status, req.params.id, user.role, user.providerId || null, currentStatus, user.userId]
     );
-    if (rows.length === 0) {
+    if (updateResult.rows.length === 0) {
+      await client.query('ROLLBACK');
+      transactionOpen = false;
       return res.status(409).json({ error: "O agendamento foi alterado por outra solicitação ou a transição não é permitida." });
     }
+
+    if (status === 'completed') {
+      // The partial unique index is the final idempotency guard under retries/races.
+      await client.query(
+        `INSERT INTO transactions
+           (id, tenant_id, type, amount_cents, status, appointment_id,
+            professional_id, category, description, incurred_at)
+         VALUES ($1, $2, 'receita', $3, 'pendente', $4, $5,
+                 'servico', $6, $7)
+         ON CONFLICT (appointment_id) WHERE appointment_id IS NOT NULL AND type = 'receita'
+         DO NOTHING`,
+        [
+          `revenue-${booking.id}`,
+          booking.tenantId,
+          Number(booking.servicePriceCents),
+          booking.id,
+          booking.providerId,
+          'Receita automática do agendamento ' + booking.id,
+          booking.startsAt
+        ]
+      );
+    } else if (status === 'cancelled') {
+      // Covers any existing linked revenue, including records created by earlier workflows.
+      await client.query(
+        `UPDATE transactions SET status = 'cancelado'
+         WHERE appointment_id = $1 AND type = 'receita'
+           AND status <> 'cancelado'`,
+        [booking.id]
+      );
+    }
+
+    await client.query('COMMIT');
+    transactionOpen = false;
     const updated = {
-      ...rows[0],
-      startsAt: toISOString(rows[0].startsAt),
-      endsAt: toISOString(rows[0].endsAt)
+      ...updateResult.rows[0],
+      startsAt: toISOString(updateResult.rows[0].startsAt),
+      endsAt: toISOString(updateResult.rows[0].endsAt)
     };
-    res.json(updated);
+    return res.json(updated);
   } catch (error) {
+    if (transactionOpen) {
+      try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
+    }
     console.error("Error updating booking status:", error);
-    res.status(500).json({ error: "Internal server error" });
+    return res.status(500).json({ error: "Internal server error" });
+  } finally {
+    client.release();
   }
 });
 
