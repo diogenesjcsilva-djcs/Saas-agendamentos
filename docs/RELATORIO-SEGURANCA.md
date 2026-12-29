@@ -35,7 +35,7 @@ Foram aplicadas correções em uma branch separada, sem alterar diretamente a br
 
 ### 3. Segredo JWT padrão conhecido — corrigido no middleware e emissores
 
-**Antes:** o código usava `pulse-saas-secret-key-12345678` quando `JWT_SECRET` não estava definido. Em ambiente mal configurado, isso poderia permitir a falsificação de tokens.
+**Antes:** o código usava um segredo JWT fixo e publicamente conhecido quando `JWT_SECRET` não estava definido. Em ambiente mal configurado, isso poderia permitir a falsificação de tokens.
 
 **Mudança:** foi criado `getJwtSecret()`, que exige `JWT_SECRET` configurado com pelo menos 32 caracteres. O middleware e os pontos de emissão de tokens usam essa função; o fallback fixo foi removido.
 
