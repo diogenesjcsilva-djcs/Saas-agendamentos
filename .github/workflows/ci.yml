@@ -20,7 +20,7 @@ jobs:
       - name: Run Gitleaks (tracked and untracked working-tree files)
         run: >-
           docker run --rm
-          -v \"$PWD:/repo\"
+          -v "$PWD:/repo"
           -w /repo
           ghcr.io/gitleaks/gitleaks:v8.24.2
           detect --source /repo --no-git --redact --exit-code 1
