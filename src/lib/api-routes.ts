@@ -1054,7 +1054,8 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
 
     // 1. Fetch Service
     const serviceRes = await client.query(
-      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price 
+      `SELECT id, provider_id AS "providerId", name, duration_minutes AS "durationMinutes", buffer_minutes AS "bufferMinutes", price,
+              ROUND(price * 100)::INTEGER AS "priceCents"
        FROM services WHERE id = $1 LIMIT 1`,
       [serviceId]
     );
