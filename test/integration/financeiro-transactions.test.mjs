@@ -50,7 +50,10 @@ before(async () => {
   providerA = (await request('/auth/me', { token: tokenA })).data.user.providerId;
   providerB = (await request('/auth/me', { token: tokenB })).data.user.providerId;
   providerARecife = 'provider-transactions-recife-' + Date.now();
-  await db.query(\n    \"INSERT INTO providers (id, tenant_id, name, email, time_zone) VALUES ($1,$2,$3,$4,'America/Recife')\",\n    [providerARecife, tenantA.id, 'Transactions Recife', providerARecife + '@example.test']\n  );
+  await db.query(
+    "INSERT INTO providers (id, tenant_id, name, email, time_zone) VALUES ($1,$2,$3,$4,'America/Recife')",
+    [providerARecife, tenantA.id, 'Transactions Recife', providerARecife + '@example.test']
+  );
 });
 
 after(async () => {
