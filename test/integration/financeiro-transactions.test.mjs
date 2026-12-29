@@ -1,0 +1,193 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+
+const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000/api';
+const db = new pg.Client({
+  connectionString: process.env.TEST_DATABASE_URL || process.env.DATABASE_URL,
+  ssl: process.env.TEST_DATABASE_SSL === 'false' || process.env.DATABASE_SSL === 'false'
+    ? false : { rejectUnauthorized: true }
+});
+let tenantA, tenantB, tokenA, tokenB, providerA, providerB;
+
+async function request(path, { method = 'GET', token, body } = {}) {
+  const response = await fetch(baseUrl + path, {
+    method,
+    headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(token ? { authorization: 'Bearer ' + token } : {})
+    },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const text = await response.text();
+  let data;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  return { response, data };
+}
+
+async function createTenant(label) {
+  const suffix = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+  const result = await request('/tenants', { method: 'POST', body: {
+    name: 'Transactions API ' + label,
+    slug: 'transactions-api-' + label + '-' + suffix,
+    description: 'Isolated transactions API integration test',
+    themeColor: 'indigo',
+    ownerName: 'Transactions owner ' + label,
+    email: 'transactions-' + label + '-' + suffix + '@example.test',
+    password: 'Transactions-API-Integration-2026!'
+  }});
+  assert.equal(result.response.status, 201, JSON.stringify(result.data));
+  return result.data;
+}
+
+before(async () => {
+  await db.connect();
+  const [a, b] = await Promise.all([createTenant('alpha'), createTenant('beta')]);
+  tenantA = a.tenant;
+  tenantB = b.tenant;
+  tokenA = a.token;
+  tokenB = b.token;
+  providerA = (await request('/auth/me', { token: tokenA })).data.user.providerId;
+  providerB = (await request('/auth/me', { token: tokenB })).data.user.providerId;
+});
+
+after(async () => {
+  try {
+    const ids = [tenantA?.id, tenantB?.id].filter(Boolean);
+    if (ids.length) {
+      await db.query('DELETE FROM commission_closure_items WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM commission_closures WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM transactions WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM bookings WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM commission_rules WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM users WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM providers WHERE tenant_id = ANY($1::text[])', [ids]);
+      await db.query('DELETE FROM tenants WHERE id = ANY($1::text[])', [ids]);
+    }
+  } finally {
+    await db.end();
+  }
+});
+
+test('POST creates manual transactions with JWT tenant scope and validates cents/enums', async () => {
+  const created = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita',
+    amountCents: 12550,
+    category: 'servico',
+    description: 'Receita avulsa',
+    incurredAt: '2024-01-15T08:30:00.000Z',
+    tenantId: tenantB.id
+  }});
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+  assert.equal(created.data.tenantId, tenantA.id);
+  assert.equal(created.data.professionalId, providerA);
+  assert.equal(created.data.amountCents, 12550);
+  assert.equal(created.data.status, 'pendente');
+  assert.equal(created.data.appointmentId, null);
+
+  const invalidAmount = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 0, category: 'material'
+  }});
+  assert.equal(invalidAmount.response.status, 400);
+
+  const invalidType = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'transferencia', amountCents: 100, category: 'material'
+  }});
+  assert.equal(invalidType.response.status, 400);
+
+  const foreignProfessional = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 100, category: 'material', professionalId: providerB
+  }});
+  assert.equal(foreignProfessional.response.status, 404);
+});
+
+test('GET filters transactions using the selected professional local timezone', async () => {
+  await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
+  const first = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 9900, category: 'servico', incurredAt: '2024-01-15T07:30:00.000Z'
+  }});
+  const second = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 20000, category: 'servico', incurredAt: '2024-01-15T08:30:00.000Z'
+  }});
+  assert.equal(first.response.status, 201);
+  assert.equal(second.response.status, 201);
+
+  const day = await request(
+    '/financeiro/transactions?type=receita&status=pendente&professionalId=' +
+      encodeURIComponent(providerA) + '&periodStart=2024-01-15&periodEnd=2024-01-15',
+    { token: tokenA }
+  );
+  assert.equal(day.response.status, 200, JSON.stringify(day.data));
+  assert.ok(day.data.some(item => item.id === second.data.id));
+  assert.ok(!day.data.some(item => item.id === first.data.id));
+
+  const invalidRange = await request('/financeiro/transactions?periodStart=2024-02-02&periodEnd=2024-01-01', { token: tokenA });
+  assert.equal(invalidRange.response.status, 400);
+});
+
+test('PATCH confirms or cancels only pending transactions and enforces tenant isolation', async () => {
+  const created = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 5000, category: 'servico'
+  }});
+  assert.equal(created.response.status, 201);
+
+  const foreign = await request('/financeiro/transactions/' + created.data.id, {
+    method: 'PATCH', token: tokenB, body: { status: 'pago', paymentMethod: 'pix' }
+  });
+  assert.equal(foreign.response.status, 404);
+
+  const missingMethod = await request('/financeiro/transactions/' + created.data.id, {
+    method: 'PATCH', token: tokenA, body: { status: 'pago' }
+  });
+  assert.equal(missingMethod.response.status, 400);
+
+  const paid = await request('/financeiro/transactions/' + created.data.id, {
+    method: 'PATCH', token: tokenA, body: { status: 'pago', paymentMethod: 'pix' }
+  });
+  assert.equal(paid.response.status, 200, JSON.stringify(paid.data));
+  assert.equal(paid.data.status, 'pago');
+  assert.equal(paid.data.paymentMethod, 'pix');
+
+  const duplicateTransition = await request('/financeiro/transactions/' + created.data.id, {
+    method: 'PATCH', token: tokenA, body: { status: 'cancelado' }
+  });
+  assert.equal(duplicateTransition.response.status, 409);
+
+  const filtered = await request('/financeiro/transactions?status=pago&paymentMethod=pix', { token: tokenA });
+  assert.equal(filtered.response.status, 200);
+  assert.ok(filtered.data.some(item => item.id === created.data.id));
+});
+
+test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
+  const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 3200, category: 'material'
+  }});
+  assert.equal(expense.response.status, 201);
+
+  const foreign = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'DELETE', token: tokenB
+  });
+  assert.equal(foreign.response.status, 404);
+
+  const deleted = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'DELETE', token: tokenA
+  });
+  assert.equal(deleted.response.status, 200);
+  assert.equal(deleted.data.success, true);
+
+  const revenue = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 8000, category: 'avulsa'
+  }});
+  const deniedRevenue = await request('/financeiro/transactions/' + revenue.data.id, {
+    method: 'DELETE', token: tokenA
+  });
+  assert.equal(deniedRevenue.response.status, 409);
+
+  const commission = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 1200, category: 'comissao'
+  }});
+  const deniedCommission = await request('/financeiro/transactions/' + commission.data.id, {
+    method: 'DELETE', token: tokenA
+  });
+  assert.equal(deniedCommission.response.status, 409);
+});
