@@ -376,7 +376,27 @@ router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => 
     const conditions = ['t.tenant_id=$1'];
     const addFilter = (column: string, value: unknown) => {
       values.push(value);
-      conditions.push('t.' + column + '=
+      conditions.push('t.' + column + '=$' + values.length);
+    };
+    if (type !== undefined) addFilter('type', type);
+    if (status !== undefined) addFilter('status', status);
+    if (paymentMethod !== undefined) addFilter('payment_method', paymentMethod);
+    if (professionalId !== undefined) addFilter('professional_id', professionalId);
+
+    if (periodStart !== undefined && periodEnd !== undefined) {
+      values.push(periodStart, periodEnd);
+      const startIndex = values.length - 1;
+      const endIndex = values.length;
+      conditions.push("t.incurred_at >= ($" + startIndex + "::date::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+      conditions.push("t.incurred_at < (($" + endIndex + "::date + 1)::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+    }
+
+    const result = await pool.query(
+      'SELECT t.id, t.tenant_id AS "tenantId", t.type, t.amount_cents AS "amountCents", t.status, t.payment_method AS "paymentMethod", t.appointment_id AS "appointmentId", t.professional_id AS "professionalId", t.category, t.description, t.incurred_at AS "incurredAt", t.created_at AS "createdAt" ' +
+      'FROM transactions t LEFT JOIN providers p ON p.id=t.professional_id AND p.tenant_id=t.tenant_id WHERE ' + conditions.join(' AND ') +
+      ' ORDER BY t.incurred_at DESC, t.id DESC LIMIT 500',
+      values
+    );
     res.json(result.rows.map(row => ({ ...row, amountCents: Number(row.amountCents) })));
   } catch {
     res.status(500).json({ error: 'Não foi possível listar as transações.' });
