@@ -84,3 +84,58 @@ export const previewCommissionClosure = (data: { professionalId: string; periodS
 };
 export const createCommissionClosure = (data: { professionalId: string; periodStart: string; periodEnd: string; expectedRevenueTotalCents: number; expectedCommissionTotalCents: number }) =>
   request<CommissionClosure>("/fechamentos-comissao", { method: "POST", body: JSON.stringify(data) });
+
+export interface FinanceiroTransaction {
+  id: string;
+  tenantId: string;
+  type: "receita" | "despesa";
+  amountCents: number;
+  status: "pendente" | "pago" | "cancelado";
+  paymentMethod: "dinheiro" | "pix" | "cartao_credito" | "cartao_debito" | "transferencia" | null;
+  appointmentId: string | null;
+  professionalId: string;
+  category: string;
+  description: string | null;
+  incurredAt: string;
+  createdAt: string;
+}
+
+export interface FinanceiroTransactionFilters {
+  type?: "receita" | "despesa";
+  periodStart?: string;
+  periodEnd?: string;
+  paymentMethod?: NonNullable<FinanceiroTransaction["paymentMethod"]>;
+  professionalId?: string;
+  status?: FinanceiroTransaction["status"];
+}
+
+export const listFinanceiroTransactions = (filters: FinanceiroTransactionFilters = {}) => {
+  const params = new URLSearchParams(
+    Object.entries(filters).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+  );
+  const query = params.toString();
+  return request<FinanceiroTransaction[]>(`/transactions${query ? `?${query}` : ""}`);
+};
+
+export const createFinanceiroTransaction = (data: {
+  type: "receita" | "despesa";
+  amountCents: number;
+  category: string;
+  description?: string;
+  incurredAt?: string;
+  professionalId?: string;
+}) => request<FinanceiroTransaction>("/transactions", {
+  method: "POST",
+  body: JSON.stringify(data)
+});
+
+export const updateFinanceiroTransactionStatus = (
+  id: string,
+  data: { status: "pago"; paymentMethod: NonNullable<FinanceiroTransaction["paymentMethod"]> } | { status: "cancelado" }
+) => request<FinanceiroTransaction>(`/transactions/${encodeURIComponent(id)}`, {
+  method: "PATCH",
+  body: JSON.stringify(data)
+});
+
+export const deleteFinanceiroTransaction = (id: string) =>
+  request<{ success: boolean; id: string }>(`/transactions/${encodeURIComponent(id)}`, { method: "DELETE" });
