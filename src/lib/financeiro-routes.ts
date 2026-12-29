@@ -309,18 +309,16 @@ router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Resp
 });
 
 
+
 const validInstant = (value: unknown): value is string =>
   typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value));
 
 const paymentMethods = ['dinheiro', 'pix', 'cartao_credito', 'cartao_debito', 'transferencia'] as const;
-const transactionColumns = \`id, tenant_id AS "tenantId", type, amount_cents AS "amountCents",
-  status, payment_method AS "paymentMethod", appointment_id AS "appointmentId",
-  professional_id AS "professionalId", category, description,
-  incurred_at AS "incurredAt", created_at AS "createdAt"\`;
+const transactionColumns = 'id, tenant_id AS "tenantId", type, amount_cents AS "amountCents", status, payment_method AS "paymentMethod", appointment_id AS "appointmentId", professional_id AS "professionalId", category, description, incurred_at AS "incurredAt", created_at AS "createdAt"';
 
 async function getTenantProfessional(professionalId: string, tenantId: string) {
   const result = await pool.query(
-    'SELECT id, COALESCE(time_zone, \\'America/Recife\\') AS time_zone FROM providers WHERE id=$1 AND tenant_id=$2',
+    "SELECT id, COALESCE(time_zone, 'America/Recife') AS time_zone FROM providers WHERE id=$1 AND tenant_id=$2",
     [professionalId, tenantId]
   );
   return result.rows[0] as { id: string; time_zone: string } | undefined;
@@ -345,10 +343,8 @@ router.post('/transactions', async (req: AuthenticatedRequest, res: Response) =>
     const professional = await getTenantProfessional(professionalId, req.user!.tenantId!);
     if (!professional) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
     const result = await pool.query(
-      \`INSERT INTO transactions
-        (id, tenant_id, type, amount_cents, status, professional_id, category, description, incurred_at)
-       VALUES ($1,$2,$3,$4,'pendente',$5,$6,$7,COALESCE($8::timestamptz,NOW()))
-       RETURNING \${transactionColumns}\`,
+      'INSERT INTO transactions (id, tenant_id, type, amount_cents, status, professional_id, category, description, incurred_at) ' +
+      "VALUES ($1,$2,$3,$4,'pendente',$5,$6,$7,COALESCE($8::timestamptz,NOW())) RETURNING " + transactionColumns,
       ['transaction-' + randomUUID(), req.user!.tenantId, body.type, body.amountCents,
         professionalId, body.category.trim(), body.description?.trim() || null, body.incurredAt || null]
     );
@@ -380,8 +376,7 @@ router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => 
     const conditions = ['tenant_id=$1'];
     const addFilter = (column: string, value: unknown) => {
       values.push(value);
-      conditions.push(column + '=
- + values.length);
+      conditions.push(column + '=$' + values.length);
     };
     if (type !== undefined) addFilter('type', type);
     if (status !== undefined) addFilter('status', status);
@@ -391,13 +386,12 @@ router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => 
       values.push(periodStart, periodEnd, professional.time_zone);
       const startIndex = values.length - 2;
       const zoneIndex = values.length;
-      conditions.push(\`incurred_at >= ($\${startIndex}::date::timestamp AT TIME ZONE $\${zoneIndex})\`);
-      conditions.push(\`incurred_at < (($\${startIndex + 1}::date + 1)::timestamp AT TIME ZONE $\${zoneIndex})\`);
+      conditions.push('incurred_at >= ($' + startIndex + '::date::timestamp AT TIME ZONE $' + zoneIndex + ')');
+      conditions.push('incurred_at < (($' + (startIndex + 1) + '::date + 1)::timestamp AT TIME ZONE $' + zoneIndex + ')');
     }
     const result = await pool.query(
-      \`SELECT \${transactionColumns} FROM transactions
-       WHERE \${conditions.join(' AND ')}
-       ORDER BY incurred_at DESC, id DESC LIMIT 500\`,
+      'SELECT ' + transactionColumns + ' FROM transactions WHERE ' + conditions.join(' AND ') +
+      ' ORDER BY incurred_at DESC, id DESC LIMIT 500',
       values
     );
     res.json(result.rows.map(row => ({ ...row, amountCents: Number(row.amountCents) })));
@@ -430,9 +424,7 @@ router.patch('/transactions/:id', async (req: AuthenticatedRequest, res: Respons
       return res.status(409).json({ error: 'Somente transações pendentes podem ser confirmadas ou canceladas.' });
     }
     const updated = await client.query(
-      \`UPDATE transactions SET status=$3, payment_method=$4
-       WHERE id=$1 AND tenant_id=$2
-       RETURNING \${transactionColumns}\`,
+      'UPDATE transactions SET status=$3, payment_method=$4 WHERE id=$1 AND tenant_id=$2 RETURNING ' + transactionColumns,
       [req.params.id, req.user!.tenantId, status, status === 'pago' ? paymentMethod : null]
     );
     await client.query('COMMIT');
