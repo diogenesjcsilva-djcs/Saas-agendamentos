@@ -18,12 +18,30 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Run Gitleaks (tracked and untracked working-tree files)
-        run: >-
-          docker run --rm
-          -v "$PWD:/repo"
-          -w /repo
-          ghcr.io/gitleaks/gitleaks:v8.24.2
-          detect --source /repo --no-git --redact --exit-code 1
+        shell: bash
+        run: |
+          set +e
+          docker run --rm \
+            -v "$PWD:/repo" \
+            -w /repo \
+            ghcr.io/gitleaks/gitleaks:v8.24.2 \
+            detect --source /repo --no-git --redact --exit-code 1 \
+            --report-format json --report-path /repo/gitleaks-report.json
+          scan_status=$?
+          if [ -f gitleaks-report.json ]; then
+            echo "Gitleaks findings (metadata only; secret values are not printed):"
+            jq -r '.[] | {
+              file: .File,
+              rule: .RuleID,
+              startLine: .StartLine,
+              startColumn: .StartColumn,
+              endLine: .EndLine,
+              endColumn: .EndColumn,
+              commit: .Commit
+            }' gitleaks-report.json
+            rm -f gitleaks-report.json
+          fi
+          exit "$scan_status"
 
   validate:
     runs-on: ubuntu-latest
