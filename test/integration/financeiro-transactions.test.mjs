@@ -8,7 +8,7 @@ const db = new pg.Client({
   ssl: process.env.TEST_DATABASE_SSL === 'false' || process.env.DATABASE_SSL === 'false'
     ? false : { rejectUnauthorized: true }
 });
-let tenantA, tenantB, tokenA, tokenB, providerA, providerB;
+let tenantA, tenantB, tokenA, tokenB, providerA, providerB, providerARecife;
 
 async function request(path, { method = 'GET', token, body } = {}) {
   const response = await fetch(baseUrl + path, {
@@ -48,7 +48,7 @@ before(async () => {
   tokenA = a.token;
   tokenB = b.token;
   providerA = (await request('/auth/me', { token: tokenA })).data.user.providerId;
-  providerB = (await request('/auth/me', { token: tokenB })).data.user.providerId;
+  providerB = (await request('/auth/me', { token: tokenB })).data.user.providerId;\n  providerARecife = 'provider-transactions-recife-' + Date.now();\n  await db.query(\n    \"INSERT INTO providers (id, tenant_id, name, email, time_zone) VALUES ($1,$2,$3,$4,'America/Recife')\",\n    [providerARecife, tenantA.id, 'Transactions Recife', providerARecife + '@example.test']\n  );
 });
 
 after(async () => {
@@ -120,6 +120,21 @@ test('GET filters transactions using the selected professional local timezone', 
   assert.equal(day.response.status, 200, JSON.stringify(day.data));
   assert.ok(day.data.some(item => item.id === second.data.id));
   assert.ok(!day.data.some(item => item.id === first.data.id));
+
+  const recifeTransaction = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 4500, category: 'servico', professionalId: providerARecife,
+    incurredAt: '2024-01-15T05:30:00.000Z'
+  }});
+  assert.equal(recifeTransaction.response.status, 201);
+  const allProfessionalsDay = await request(
+    '/financeiro/transactions?periodStart=2024-01-15&periodEnd=2024-01-15',
+    { token: tokenA }
+  );
+  assert.equal(allProfessionalsDay.response.status, 200, JSON.stringify(allProfessionalsDay.data));
+  assert.ok(allProfessionalsDay.data.some(item => item.id === recifeTransaction.data.id),
+    'the no-professional filter must use Recife local date for the Recife professional');
+  assert.ok(!allProfessionalsDay.data.some(item => item.id === first.data.id),
+    'the no-professional filter must use Los Angeles local date for the Los Angeles professional');
 
   const invalidRange = await request('/financeiro/transactions?periodStart=2024-02-02&periodEnd=2024-01-01', { token: tokenA });
   assert.equal(invalidRange.response.status, 400);
