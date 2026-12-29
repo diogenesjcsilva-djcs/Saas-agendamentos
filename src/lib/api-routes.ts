@@ -1069,6 +1069,11 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
       await client.query('ROLLBACK');
       return res.status(400).json({ error: "O serviço não pertence ao profissional informado." });
     }
+    const servicePriceCents = Number(service.priceCents);
+    if (!Number.isSafeInteger(servicePriceCents) || servicePriceCents <= 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: "O preço configurado para este serviço é inválido para cobrança." });
+    }
     const serviceDurationMinutes = Number(service.durationMinutes);
     const serviceBufferMinutes = Number(service.bufferMinutes) || 0;
     if (!Number.isFinite(serviceDurationMinutes) || serviceDurationMinutes <= 0 || serviceDurationMinutes > 1440 ||
@@ -1088,6 +1093,10 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
     if (providerResult.rows.length === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: "Profissional não encontrado." });
+    }
+    if (!providerResult.rows[0].tenantId) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: "O profissional não está vinculado a um estabelecimento válido." });
     }
     const timeZone = providerResult.rows[0].timeZone || "America/Recife";
     const localStart = getZonedDateTimeParts(startObj, timeZone);
@@ -1170,7 +1179,7 @@ router.post('/bookings', bookingRateLimiter, optionalAuthMiddleware, async (req:
         providerId,
         serviceId,
         providerResult.rows[0].tenantId,
-        service.priceCents,
+        servicePriceCents,
         startsAt,
         endsAt,
         clientName.trim(),
@@ -1246,7 +1255,9 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
       }
       transitionAllowed =
         (currentStatus === 'pending' && ['confirmed', 'cancelled'].includes(status)) ||
-        (currentStatus === 'confirmed' && ['completed', 'cancelled'].includes(status));
+        (currentStatus === 'confirmed' && ['completed', 'cancelled'].includes(status)) ||
+        // A provider may cancel a completed booking as a refund/reversal action.
+        (currentStatus === 'completed' && status === 'cancelled');
     } else {
       await client.query('ROLLBACK');
       transactionOpen = false;
@@ -1273,7 +1284,8 @@ router.patch('/bookings/:id', authMiddleware, async (req: AuthenticatedRequest, 
          AND (($3 = 'client' AND client_user_id = $6 AND $1 = 'cancelled')
            OR ($3 = 'provider' AND provider_id = $4
              AND (($5 = 'pending' AND $1 IN ('confirmed', 'cancelled'))
-               OR ($5 = 'confirmed' AND $1 IN ('completed', 'cancelled')))))
+               OR ($5 = 'confirmed' AND $1 IN ('completed', 'cancelled'))
+               OR ($5 = 'completed' AND $1 = 'cancelled'))))
        RETURNING id, provider_id AS "providerId", service_id AS "serviceId",
                  starts_at AS "startsAt", ends_at AS "endsAt",
                  client_name AS "clientName", client_email AS "clientEmail",
