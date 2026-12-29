@@ -58,6 +58,54 @@ before(async () => {
 });
 after(async () => { if (db) await db.end(); });
 
+test('booking creation snapshots the exact service price before later price changes', { skip: !db }, async () => {
+  const serviceId = 'issue25-service-' + Date.now();
+  await db.query(
+    `INSERT INTO services (id, provider_id, name, description, duration_minutes, buffer_minutes, price)
+     VALUES ($1,$2,'Issue 25 Service','Snapshot test',30,0,123.45)`,
+    [serviceId, providerId]
+  );
+
+  const startsAt = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
+  startsAt.setUTCHours(15, 0, 0, 0);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Recife', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(startsAt);
+  const part = Object.fromEntries(parts.filter(x => x.type !== 'literal').map(x => [x.type, x.value]));
+  const localDate = `${part.year}-${part.month}-${part.day}`;
+  await db.query(
+    `INSERT INTO availability_exceptions (id, provider_id, date, is_blocked, start_time, end_time)
+     VALUES ($1,$2,$3,FALSE,'00:00','23:59')`,
+    ['issue25-exception-' + Date.now(), providerId, localDate]
+  );
+
+  const created = await request('/bookings', { method: 'POST', body: {
+    providerId, serviceId, startsAt: startsAt.toISOString(),
+    clientName: 'Issue 25 Snapshot', clientEmail: 'snapshot@example.test',
+    clientPhone: '81999990001'
+  }});
+  assert.equal(created.response.status, 201, JSON.stringify(created.data));
+  const bookingId = created.data.id;
+  const snapshot = await db.query(
+    'SELECT tenant_id, service_price_cents FROM bookings WHERE id=$1',
+    [bookingId]
+  );
+  assert.equal(snapshot.rows[0].tenant_id, tenant.id);
+  assert.equal(snapshot.rows[0].service_price_cents, 12345);
+
+  await db.query('UPDATE services SET price=999.99 WHERE id=$1', [serviceId]);
+  const completed = await request('/bookings/' + bookingId, {
+    method: 'PATCH', token, body: { status: 'completed' }
+  });
+  assert.equal(completed.response.status, 200, JSON.stringify(completed.data));
+  const revenue = await db.query(
+    "SELECT amount_cents FROM transactions WHERE appointment_id=$1 AND type='receita'",
+    [bookingId]
+  );
+  assert.equal(revenue.rowCount, 1);
+  assert.equal(revenue.rows[0].amount_cents, 12345);
+});
+
 test('completion creates one pending revenue using the booking price snapshot and appointment instant', { skip: !db }, async () => {
   const booking = await createBooking('complete');
   const completed = await request('/bookings/' + booking.id, { method: 'PATCH', token, body: { status: 'completed' } });
