@@ -141,16 +141,16 @@ test('concurrent completion attempts cannot duplicate the revenue', { skip: !db 
   assert.equal(count.rows[0].count, 1);
 });
 
-test('cancelling a booking cancels any linked revenue transaction', { skip: !db }, async () => {
+test('provider cancellation/refund after completion cancels the linked revenue', { skip: !db }, async () => {
   const booking = await createBooking('cancel');
-  await db.query(
-    `INSERT INTO transactions
-       (id, tenant_id, type, amount_cents, status, appointment_id,
-        professional_id, category, incurred_at)
-     VALUES ($1,$2,'receita',12345,'pendente',$3,$4,'servico',$5)`,
-    ['issue25-revenue-' + booking.id, tenant.id, booking.id, providerId, booking.startsAt]
-  );
-  const cancelled = await request('/bookings/' + booking.id, { method: 'PATCH', token, body: { status: 'cancelled' } });
+  const completed = await request('/bookings/' + booking.id, {
+    method: 'PATCH', token, body: { status: 'completed' }
+  });
+  assert.equal(completed.response.status, 200, JSON.stringify(completed.data));
+
+  const cancelled = await request('/bookings/' + booking.id, {
+    method: 'PATCH', token, body: { status: 'cancelled' }
+  });
   assert.equal(cancelled.response.status, 200, JSON.stringify(cancelled.data));
   const result = await db.query(
     "SELECT status FROM transactions WHERE appointment_id=$1 AND type='receita'",
