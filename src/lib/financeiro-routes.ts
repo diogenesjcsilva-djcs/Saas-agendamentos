@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { NextFunction, Response, Router } from 'express';
 import { pool } from './db.js';
 import { authMiddleware, AuthenticatedRequest } from './auth-middleware.js';
+import { createRateLimiter } from './rate-limiter.js';
 
 const router = Router();
 function tenantAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
@@ -13,6 +14,9 @@ function tenantAdmin(req: AuthenticatedRequest, res: Response, next: NextFunctio
 }
 router.use(authMiddleware);
 router.use(tenantAdmin);
+
+const transactionRateLimiter = createRateLimiter(60 * 1000, 30, 'Muitas operações financeiras. Aguarde um minuto antes de tentar novamente.', 'financeiro-transactions');
+router.use('/transactions', transactionRateLimiter);
 
 const validEmail = (v: unknown): v is string => typeof v === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim());
 const validPercent = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
@@ -303,5 +307,167 @@ router.post('/fechamentos-comissao', async (req: AuthenticatedRequest, res: Resp
     client.release();
   }
 });
+
+
+
+const validInstant = (value: unknown): value is string =>
+  typeof value === 'string' && value.length <= 40 && Number.isFinite(Date.parse(value));
+
+const paymentMethods = ['dinheiro', 'pix', 'cartao_credito', 'cartao_debito', 'transferencia'] as const;
+const transactionColumns = 'id, tenant_id AS "tenantId", type, amount_cents AS "amountCents", status, payment_method AS "paymentMethod", appointment_id AS "appointmentId", professional_id AS "professionalId", category, description, incurred_at AS "incurredAt", created_at AS "createdAt"';
+
+async function getTenantProfessional(professionalId: string, tenantId: string) {
+  const result = await pool.query(
+    "SELECT id, COALESCE(time_zone, 'America/Recife') AS time_zone FROM providers WHERE id=$1 AND tenant_id=$2",
+    [professionalId, tenantId]
+  );
+  return result.rows[0] as { id: string; time_zone: string } | undefined;
+}
+
+router.post('/transactions', async (req: AuthenticatedRequest, res: Response) => {
+  const body = req.body ?? {};
+  const professionalId = typeof body.professionalId === 'string' && body.professionalId.trim()
+    ? body.professionalId.trim()
+    : req.user!.providerId;
+  if (!professionalId ||
+      !['receita', 'despesa'].includes(body.type) ||
+      !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || body.amountCents > 2147483647 ||
+      typeof body.category !== 'string' || !body.category.trim() || body.category.trim().length > 100 ||
+      (body.description !== undefined && body.description !== null &&
+        (typeof body.description !== 'string' || body.description.length > 1000)) ||
+      (body.incurredAt !== undefined && !validInstant(body.incurredAt))) {
+    return res.status(400).json({ error: 'Dados da transação inválidos. Informe tipo, valor em centavos e categoria.' });
+  }
+
+  try {
+    const professional = await getTenantProfessional(professionalId, req.user!.tenantId!);
+    if (!professional) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    const result = await pool.query(
+      'INSERT INTO transactions (id, tenant_id, type, amount_cents, status, professional_id, category, description, incurred_at) ' +
+      "VALUES ($1,$2,$3,$4,'pendente',$5,$6,$7,COALESCE($8::timestamptz,NOW())) RETURNING " + transactionColumns,
+      ['transaction-' + randomUUID(), req.user!.tenantId, body.type, body.amountCents,
+        professionalId, body.category.trim(), body.description?.trim() || null, body.incurredAt || null]
+    );
+    const row = result.rows[0];
+    res.status(201).json({ ...row, amountCents: Number(row.amountCents) });
+  } catch {
+    res.status(500).json({ error: 'Não foi possível criar a transação.' });
+  }
+});
+
+router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => {
+  const { type, periodStart, periodEnd, paymentMethod, professionalId, status } = req.query;
+  if ((type !== undefined && !['receita', 'despesa'].includes(String(type))) ||
+      (status !== undefined && !['pendente', 'pago', 'cancelado'].includes(String(status))) ||
+      (paymentMethod !== undefined && !paymentMethods.includes(String(paymentMethod) as typeof paymentMethods[number])) ||
+      (professionalId !== undefined && (typeof professionalId !== 'string' || !professionalId.trim())) ||
+      ((periodStart !== undefined || periodEnd !== undefined) &&
+        (!validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart))) {
+    return res.status(400).json({ error: 'Filtros de transação inválidos.' });
+  }
+
+  try {
+    if (typeof professionalId === 'string') {
+      const professional = await getTenantProfessional(professionalId, req.user!.tenantId!);
+      if (!professional) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    }
+
+    const values: unknown[] = [req.user!.tenantId];
+    const conditions = ['t.tenant_id=$1'];
+    const addFilter = (column: string, value: unknown) => {
+      values.push(value);
+      conditions.push('t.' + column + '=$' + values.length);
+    };
+    if (type !== undefined) addFilter('type', type);
+    if (status !== undefined) addFilter('status', status);
+    if (paymentMethod !== undefined) addFilter('payment_method', paymentMethod);
+    if (professionalId !== undefined) addFilter('professional_id', professionalId);
+
+    if (periodStart !== undefined && periodEnd !== undefined) {
+      values.push(periodStart, periodEnd);
+      const startIndex = values.length - 1;
+      const endIndex = values.length;
+      conditions.push("t.incurred_at >= ($" + startIndex + "::date::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+      conditions.push("t.incurred_at < (($" + endIndex + "::date + 1)::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+    }
+
+    const result = await pool.query(
+      'SELECT t.id, t.tenant_id AS "tenantId", t.type, t.amount_cents AS "amountCents", t.status, t.payment_method AS "paymentMethod", t.appointment_id AS "appointmentId", t.professional_id AS "professionalId", t.category, t.description, t.incurred_at AS "incurredAt", t.created_at AS "createdAt" ' +
+      'FROM transactions t LEFT JOIN providers p ON p.id=t.professional_id AND p.tenant_id=t.tenant_id WHERE ' + conditions.join(' AND ') +
+      ' ORDER BY t.incurred_at DESC, t.id DESC LIMIT 500',
+      values
+    );
+    res.json(result.rows.map(row => ({ ...row, amountCents: Number(row.amountCents) })));
+  } catch {
+    res.status(500).json({ error: 'Não foi possível listar as transações.' });
+  }
+});
+
+router.patch('/transactions/:id', async (req: AuthenticatedRequest, res: Response) => {
+  const { status, paymentMethod } = req.body ?? {};
+  if (!['pago', 'cancelado'].includes(status) ||
+      (status === 'pago' && !paymentMethods.includes(paymentMethod)) ||
+      (status === 'cancelado' && paymentMethod !== undefined && paymentMethod !== null)) {
+    return res.status(400).json({ error: 'Informe pago com forma de pagamento válida ou cancelado.' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = await client.query(
+      'SELECT id, status FROM transactions WHERE id=$1 AND tenant_id=$2 FOR UPDATE',
+      [req.params.id, req.user!.tenantId]
+    );
+    if (!current.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Transação não encontrada neste estabelecimento.' });
+    }
+    if (current.rows[0].status !== 'pendente') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Somente transações pendentes podem ser confirmadas ou canceladas.' });
+    }
+    const updated = await client.query(
+      'UPDATE transactions SET status=$3, payment_method=$4 WHERE id=$1 AND tenant_id=$2 RETURNING ' + transactionColumns,
+      [req.params.id, req.user!.tenantId, status, status === 'pago' ? paymentMethod : null]
+    );
+    await client.query('COMMIT');
+    const row = updated.rows[0];
+    res.json({ ...row, amountCents: Number(row.amountCents) });
+  } catch {
+    try { await client.query('ROLLBACK'); } catch { /* ignore rollback errors */ }
+    res.status(500).json({ error: 'Não foi possível atualizar a transação.' });
+  } finally {
+    client.release();
+  }
+});
+
+router.delete('/transactions/:id', async (req: AuthenticatedRequest, res: Response) => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const existing = await client.query(
+      'SELECT id, type, appointment_id, category FROM transactions WHERE id=$1 AND tenant_id=$2 FOR UPDATE',
+      [req.params.id, req.user!.tenantId]
+    );
+    if (!existing.rowCount) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Transação não encontrada neste estabelecimento.' });
+    }
+    const transaction = existing.rows[0];
+    if (transaction.type !== 'despesa' || transaction.appointment_id !== null || transaction.category === 'comissao') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ error: 'Somente despesas manuais podem ser excluídas.' });
+    }
+    await client.query('DELETE FROM transactions WHERE id=$1 AND tenant_id=$2', [req.params.id, req.user!.tenantId]);
+    await client.query('COMMIT');
+    res.json({ success: true, id: req.params.id });
+  } catch {
+    try { await client.query('ROLLBACK'); } catch { /* ignore rollback errors */ }
+    res.status(500).json({ error: 'Não foi possível excluir a despesa.' });
+  } finally {
+    client.release();
+  }
+});
+
 
 export default router;
