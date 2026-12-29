@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  secret-scan:
+    name: Scan working tree for secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run Gitleaks (tracked and untracked working-tree files)
+        run: >-
+          docker run --rm
+          -v \"$PWD:/repo\"
+          -w /repo
+          ghcr.io/gitleaks/gitleaks:v8.24.2
+          detect --source /repo --no-git --redact --exit-code 1
+
   validate:
     runs-on: ubuntu-latest
     timeout-minutes: 15
