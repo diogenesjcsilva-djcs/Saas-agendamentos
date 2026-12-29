@@ -4,6 +4,7 @@
  */
 
 import React, { lazy, Suspense, useState, useEffect } from "react";
+import AcceptProfessionalInvite from "./components/AcceptProfessionalInvite";
 import { Tenant, Provider } from "./types";
 import { getTenants, getProviders, login, register, getMe, getTenantBySlug, createTenant } from "./lib/api.js";
 const ClientPortal = lazy(() => import("./components/ClientPortal.js"));
@@ -295,7 +296,7 @@ function TenantRegistrationForm({ onCancel, onSuccess, tenants }: TenantRegistra
   );
 }
 
-export default function App() {
+function MainApp() {
   const [viewMode, setViewMode] = useState<"client" | "provider">("client");
   const [tenants, setTenants] = useState<Tenant[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -1056,4 +1057,18 @@ export default function App() {
 
     </div>
   );
+}
+
+
+export default function App() {
+  const queryToken = new URLSearchParams(window.location.search).get("invite") || "";
+  const fragmentToken = new URLSearchParams(window.location.hash.slice(1)).get("invite") || "";
+  const inviteToken = fragmentToken || queryToken;
+
+  if (inviteToken) {
+    // Keep invitation credentials out of the address bar and browser history.
+    window.history.replaceState(null, "", window.location.pathname);
+    return <AcceptProfessionalInvite token={inviteToken} />;
+  }
+  return <MainApp />;
 }

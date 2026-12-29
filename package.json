@@ -18,6 +18,10 @@
     "db:migrate:financeiro:v2": "tsx src/scripts/run-financeiro-v2-migration.ts up",
     "db:rollback:financeiro:v2": "tsx src/scripts/run-financeiro-v2-migration.ts down",
     "test:financeiro:v2": "tsx --test src/scripts/migrations/financeiro-v2.integration.test.ts",
+    "db:migrate:professional-access": "tsx src/scripts/run-professional-access-migration.ts up",
+    "db:rollback:professional-access": "tsx src/scripts/run-professional-access-migration.ts down",
+    "test:professional-access": "tsx --test src/scripts/migrations/professional-access.integration.test.ts",
+    "test:smtp-mailer": "tsx --test src/lib/smtp-mailer.test.ts",
     "test:db-config": "tsx --test src/lib/db-config.test.ts"
   },
   "dependencies": {

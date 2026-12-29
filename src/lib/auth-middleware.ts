@@ -87,7 +87,7 @@ export async function authMiddleware(req: AuthenticatedRequest, res: Response, n
       // users and providers tables. Do not trust tenantId/providerId from JWT.
       if (
         !account.providerId ||
-        !account.providerTenantId || account.providerActive === false ||
+        !account.tenantId || !account.providerTenantId || account.providerActive !== true ||
         account.tenantId !== account.providerTenantId
       ) {
         return res.status(403).json({ error: "Vínculo do profissional inválido." });
