@@ -1,11 +1,19 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
+import pg from 'pg';
 
 const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000/api';
+const db = new pg.Client({
+  connectionString: process.env.TEST_DATABASE_URL || process.env.DATABASE_URL,
+  ssl: process.env.TEST_DATABASE_SSL === 'false' || process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: true }
+});
 let tenantA;
 let tenantB;
 let tokenA;
 let tokenB;
+let nonAdminToken;
+let nonAdminProviderId;
+let nonAdminTenantId;
 
 async function request(path, { method = 'GET', token, body } = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -42,12 +50,37 @@ async function createTenant(suffix) {
 }
 
 before(async () => {
+  await db.connect();
   const a = await createTenant('alpha');
   const b = await createTenant('beta');
   tenantA = a.tenant;
   tenantB = b.tenant;
   tokenA = a.token;
   tokenB = b.token;
+
+  const owner = (await request('/auth/me', { token: tokenA })).data.user;
+  nonAdminTenantId = tenantA.id;
+  nonAdminProviderId = 'provider-non-admin-' + Date.now();
+  const nonAdminEmail = 'non-admin-' + Date.now() + '@example.test';
+  await db.query(
+    'INSERT INTO providers (id, tenant_id, name, email, bio) VALUES ($1, $2, $3, $4, $5)',
+    [nonAdminProviderId, tenantA.id, 'Non-admin provider', nonAdminEmail, 'Initial bio']
+  );
+  await db.query(
+    `INSERT INTO users (id, email, password_hash, name, role, tenant_id, provider_id, is_tenant_admin)
+     SELECT $1, $2, password_hash, $3, 'provider', $4, $5, FALSE FROM users WHERE id = $6`,
+    ['user-' + Date.now(), nonAdminEmail, 'Non-admin provider', tenantA.id, nonAdminProviderId, owner.id]
+  );
+  const login = await request('/auth/login', {
+    method: 'POST',
+    body: { email: nonAdminEmail, password: 'Integration-Test-Password-2026!' },
+  });
+  assert.equal(login.response.status, 200, JSON.stringify(login.data));
+  nonAdminToken = login.data.token;
+});
+
+after(async () => {
+  await db.end();
 });
 
 test('public API responds and returns security headers', async () => {
@@ -281,3 +314,71 @@ test('authentication rate limit is enforced by the shared PostgreSQL counter', a
   }
   assert.ok(statuses.includes(429), `expected HTTP 429, received: ${statuses.join(', ')}`);
 });
+
+test('non-admin provider cannot change tenant settings but can edit their own profile', async () => {
+  const beforeTenant = await db.query(
+    'SELECT name, slug, description, theme_color, logo_url FROM tenants WHERE id = $1',
+    [nonAdminTenantId]
+  );
+  assert.equal(beforeTenant.rowCount, 1);
+
+  const denied = await request('/provider/settings', {
+    method: 'PUT',
+    token: nonAdminToken,
+    body: {
+      tenantName: 'Unauthorized tenant rename',
+      slug: 'unauthorized-tenant-slug',
+      tenantDescription: 'Unauthorized description',
+      themeColor: 'rose',
+      avatarUrl: 'https://example.test/unauthorized-logo.png',
+    },
+  });
+  assert.equal(denied.response.status, 403);
+
+  const afterDenied = await db.query(
+    'SELECT name, slug, description, theme_color, logo_url FROM tenants WHERE id = $1',
+    [nonAdminTenantId]
+  );
+  assert.deepEqual(afterDenied.rows[0], beforeTenant.rows[0]);
+
+  const profile = await request('/provider/settings', {
+    method: 'PUT',
+    token: nonAdminToken,
+    body: {
+      name: 'Updated personal name',
+      bio: 'Updated personal bio',
+      timeZone: 'America/Recife',
+      avatarUrl: 'https://example.test/provider-avatar.png',
+    },
+  });
+  assert.equal(profile.response.status, 200, JSON.stringify(profile.data));
+  assert.equal(profile.data.provider.name, 'Updated personal name');
+  assert.equal(profile.data.provider.bio, 'Updated personal bio');
+  assert.equal(profile.data.provider.avatarUrl, 'https://example.test/provider-avatar.png');
+
+  const afterProfile = await db.query(
+    'SELECT name, slug, description, theme_color, logo_url FROM tenants WHERE id = $1',
+    [nonAdminTenantId]
+  );
+  assert.deepEqual(afterProfile.rows[0], beforeTenant.rows[0], 'personal profile updates must not mutate shared tenant branding');
+});
+
+test('tenant administrator can still update tenant settings', async () => {
+  const current = (await request('/auth/me', { token: tokenB })).data.user;
+  assert.equal(current.isTenantAdmin, true);
+  const updated = await request('/provider/settings', {
+    method: 'PUT',
+    token: tokenB,
+    body: {
+      tenantName: 'Administrator-approved tenant name',
+      slug: 'admin-approved-' + Date.now(),
+      tenantDescription: 'Administrator-approved description',
+      themeColor: 'rose',
+    },
+  });
+  assert.equal(updated.response.status, 200, JSON.stringify(updated.data));
+  assert.equal(updated.data.tenant.name, 'Administrator-approved tenant name');
+  assert.equal(updated.data.tenant.description, 'Administrator-approved description');
+  assert.equal(updated.data.tenant.themeColor, 'rose');
+});
+
