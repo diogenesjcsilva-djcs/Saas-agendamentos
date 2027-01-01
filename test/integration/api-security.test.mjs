@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import bcrypt from 'bcryptjs';
 
 const baseUrl = process.env.TEST_BASE_URL || 'http://127.0.0.1:3000/api';
 const db = new pg.Client({
@@ -66,14 +67,16 @@ before(async () => {
     'INSERT INTO providers (id, tenant_id, name, email, bio) VALUES ($1, $2, $3, $4, $5)',
     [nonAdminProviderId, tenantA.id, 'Non-admin provider', nonAdminEmail, 'Initial bio']
   );
+  const nonAdminPassword = 'Integration-Test-Password-2026!';
+  const nonAdminPasswordHash = await bcrypt.hash(nonAdminPassword, 12);
   await db.query(
     `INSERT INTO users (id, email, password_hash, name, role, tenant_id, provider_id, is_tenant_admin)
-     SELECT $1, $2, password_hash, $3, 'provider', $4, $5, FALSE FROM users WHERE id = $6`,
-    ['user-' + Date.now(), nonAdminEmail, 'Non-admin provider', tenantA.id, nonAdminProviderId, owner.id]
+     VALUES ($1, $2, $3, $4, 'provider', $5, $6, FALSE)`,
+    ['user-' + Date.now(), nonAdminEmail, nonAdminPasswordHash, 'Non-admin provider', tenantA.id, nonAdminProviderId]
   );
   const login = await request('/auth/login', {
     method: 'POST',
-    body: { email: nonAdminEmail, password: 'Integration-Test-Password-2026!' },
+    body: { email: nonAdminEmail, password: nonAdminPassword },
   });
   assert.equal(login.response.status, 200, JSON.stringify(login.data));
   nonAdminToken = login.data.token;
