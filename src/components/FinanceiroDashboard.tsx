@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Calculator, CheckCircle, Clock3, History, Plus, RefreshCw, Users, Wallet, X } from "lucide-react";
+import Modal from "./ui/Modal.js";
 import {
   CommissionClosure, CommissionPreview, CommissionRule, FinanceiroProfessional,
   createCommissionClosure, createCommissionRule, createFinanceiroProfessional,
@@ -340,14 +341,14 @@ export default function FinanceiroDashboard() {
       </div>}
 
       {dialog && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
-          <section
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="finance-dialog-title"
-            aria-describedby="finance-dialog-description"
-            className="w-full max-w-md space-y-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl sm:p-6"
-          >
+        <Modal
+          open={!!dialog}
+          onClose={() => { if (!saving) setDialog(null); }}
+          role="alertdialog"
+          labelledBy="finance-dialog-title"
+          describedBy="finance-dialog-description"
+          className="space-y-5"
+        >
             <div className="space-y-2">
               <h2 id="finance-dialog-title" className="text-lg font-bold text-slate-900">
                 {dialog.kind === "deactivate" ? "Desativar profissional?" :
@@ -398,8 +399,7 @@ export default function FinanceiroDashboard() {
                 {saving ? "Processando..." : dialog.kind === "edit-rule" ? "Salvar percentual" : dialog.kind === "closure" ? "Confirmar fechamento" : "Confirmar"}
               </button>
             </div>
-          </section>
-        </div>
+        </Modal>
       )}
 
       {section === "history" && <div className="space-y-4">

@@ -27,6 +27,7 @@ import Spinner from "./components/ui/Spinner.js";
 import Textarea from "./components/ui/Textarea.js";
 import TopBar from "./components/layout/TopBar.js";
 import PageContainer from "./components/layout/PageContainer.js";
+import { getPublicTenantUrl } from "./lib/public-url.js";
 
 interface TenantRegistrationFormProps {
   onCancel: () => void;
@@ -137,7 +138,7 @@ function TenantRegistrationForm({ onCancel, onSuccess, tenants }: TenantRegistra
         <Field label="Link de Acesso (Slug)" className="text-left" htmlFor="tenant-slug">
           <div className="flex rounded-xl bg-gray-50 border border-gray-200 overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/20 focus-within:border-indigo-600 transition-all">
             <span className="bg-gray-100/80 px-3 py-2.5 border-r border-gray-200 text-gray-600 text-2xs font-semibold select-none flex items-center">
-              useagendeai.app.br/
+              useagendeai.vercel.app/
             </span>
             <Input
               id="tenant-slug"
@@ -689,7 +690,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Oferta de lançamento — teste grátis por 30 dias */}
+                {/* Apresentação do cadastro — sem prometer um período de teste não validado. */}
                 <section
                   aria-labelledby="trial-offer-title"
                   className="relative overflow-hidden rounded-3xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-white to-violet-50 p-6 sm:p-10 shadow-lg shadow-indigo-600/5"
@@ -697,10 +698,10 @@ export default function App() {
                   <div className="absolute -right-10 -top-10 h-40 w-40 rounded-full bg-indigo-200/30 blur-3xl" aria-hidden="true" />
                   <div className="relative mx-auto max-w-3xl text-center space-y-5">
                     <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-700">
-                      🎁 Oferta especial de lançamento
+                      AGENDA ONLINE PARA PROFISSIONAIS
                     </span>
                     <h2 id="trial-offer-title" className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900">
-                      Experimente o UseAgendeAI <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">grátis por 30 dias</span>
+                      Organize seus agendamentos com o <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">UseAgendeAI</span>
                     </h2>
                     <p className="mx-auto max-w-2xl text-sm sm:text-base leading-relaxed text-slate-600">
                       Organize os agendamentos do seu negócio, conheça a plataforma na prática e descubra como ela pode ajudar na sua rotina. Comece seu cadastro e dê o primeiro passo para uma agenda mais organizada.
@@ -712,7 +713,7 @@ export default function App() {
                         onClick={() => navigateTo("/cadastrar")}
                         className="w-full sm:w-auto bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-700 hover:to-indigo-600 text-white shadow-lg shadow-indigo-600/20 hover:-translate-y-0.5"
                       >
-                        Quero testar grátis por 30 dias
+                        Começar meu cadastro
                       </Button>
                       <span className="text-xs text-slate-500">Cadastro online · Para profissionais de serviços</span>
                     </div>
@@ -753,7 +754,7 @@ export default function App() {
                                   {tenant.name}
                                 </h4>
                                 <p className="text-3xs text-slate-500 font-mono mt-1 text-left">
-                                  useagendeai.app.br/{tenant.slug}
+                                  {getPublicTenantUrl(tenant.slug).replace(/^https:\/\//, "")}
                                 </p>
                               </div>
                               <p className="text-xs text-gray-500 leading-relaxed font-medium line-clamp-3 text-left">
@@ -847,12 +848,6 @@ export default function App() {
                   </Button>
                 </form>
 
-                <Alert variant="hint">
-                  <span className="font-bold text-slate-700 block mb-1">Dica de teste (Prestadores pré-configurados):</span>
-                  Use as contas a seguir para testar o painel:<br/>
-                  • Carlos Barber: <code>carlos@imperial.com</code> (Senha: <code>12345678</code>)<br/>
-                  • Dra. Heloísa: <code>heloisa@aura.com</code> (Senha: <code>12345678</code>)
-                </Alert>
               </motion.div>
             ) : viewMode === "client" && selectedTenant ? (
               <motion.div
