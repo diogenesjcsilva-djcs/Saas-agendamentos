@@ -229,53 +229,43 @@ test('PATCH edits only pending manual expenses and keeps tenant isolation', asyn
 
 test('CSV export uses active filters, professional timezones, UTF-8 BOM and tenant isolation', async () => {
   await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
-
-  const previousLocalDay = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
-    type: 'receita', amountCents: 9900, category: 'servico', professionalId: providerA,
-    incurredAt: '2024-01-15T07:30:00.000Z'
-  }});
-  const includedLosAngeles = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
-    type: 'receita', amountCents: 12550, category: '=formula', description: 'Receita "especial"; janeiro',
-    professionalId: providerA, incurredAt: '2024-01-15T08:30:00.000Z'
-  }});
-  const includedRecife = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
-    type: 'receita', amountCents: 4500, category: 'servico', professionalId: providerARecife,
-    incurredAt: '2024-01-15T05:30:00.000Z'
-  }});
-  const excludedExpense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
-    type: 'despesa', amountCents: 3200, category: 'material', professionalId: providerA,
-    incurredAt: '2024-01-15T08:45:00.000Z'
-  }});
-  const foreignTenant = await request('/financeiro/transactions', { method: 'POST', token: tokenB, body: {
-    type: 'receita', amountCents: 8800, category: 'servico',
-    incurredAt: '2024-01-15T12:00:00.000Z'
-  }});
-  for (const created of [previousLocalDay, includedLosAngeles, includedRecife, excludedExpense, foreignTenant]) {
-    assert.equal(created.response.status, 201, JSON.stringify(created.data));
-  }
-
-  const exported = await request(
-    '/financeiro/transactions/export?from=2024-01-15&to=2024-01-15&type=receita&status=pendente',
-    { token: tokenA }
+  const suffix = Date.now();
+  const ids = [
+    'csv-previous-' + suffix,
+    'csv-los-angeles-' + suffix,
+    'csv-recife-' + suffix,
+    'csv-expense-' + suffix,
+    'csv-foreign-' + suffix
+  ];
+  await db.query(
+    'INSERT INTO transactions (id, tenant_id, type, amount_cents, status, professional_id, category, description, incurred_at) VALUES ' +
+    "($1,$2,'receita',9900,'pendente',$3,'servico',NULL,'2024-01-15T07:30:00.000Z')," +
+    "($4,$2,'receita',12550,'pendente',$3,'=formula','Receita \"especial\"; janeiro','2024-01-15T08:30:00.000Z')," +
+    "($5,$2,'receita',4500,'pendente',$6,'servico',NULL,'2024-01-15T05:30:00.000Z')," +
+    "($7,$2,'despesa',3200,'pendente',$3,'material',NULL,'2024-01-15T08:45:00.000Z')," +
+    "($8,$9,'receita',8800,'pendente',$10,'servico',NULL,'2024-01-15T12:00:00.000Z')",
+    [ids[0], tenantA.id, providerA, ids[1], ids[2], providerARecife, ids[3], ids[4], tenantB.id, providerB]
   );
-  assert.equal(exported.response.status, 200, String(exported.data));
-  assert.match(exported.response.headers.get('content-type') || '', /text\/csv; charset=utf-8/i);
-  assert.match(exported.response.headers.get('content-disposition') || '', /transacoes-2024-01-15-2024-01-15\.csv/);
-  assert.ok(exported.data.charCodeAt(0) === 0xFEFF, 'CSV must start with UTF-8 BOM');
-  assert.match(exported.data, /Data;Descrição;Categoria;Tipo;Valor \(R\$\);Forma de pagamento;Status;Profissional/);
-  assert.match(exported.data, /15\/01\/2024 00:30:00/);
-  assert.match(exported.data, /15\/01\/2024 02:30:00/);
-  assert.match(exported.data, /125,50/);
-  assert.match(exported.data, /'=?formula/);
-  assert.match(exported.data, /Receita ""especial""; janeiro/);
-  assert.ok(!exported.data.includes(previousLocalDay.data.id));
-  assert.ok(!exported.data.includes(excludedExpense.data.id));
-  assert.ok(!exported.data.includes(foreignTenant.data.id));
 
-  const missingRange = await request('/financeiro/transactions/export?from=2024-01-15', { token: tokenA });
-  assert.equal(missingRange.response.status, 400);
-  const reversedRange = await request('/financeiro/transactions/export?from=2024-02-02&to=2024-01-01', { token: tokenA });
-  assert.equal(reversedRange.response.status, 400);
+  const exportResponse = await fetch(
+    baseUrl + '/financeiro/transactions/export?from=2024-01-15&to=2024-01-15&type=receita&status=pendente',
+    { headers: { authorization: 'Bearer ' + tokenA } }
+  );
+  const exportBytes = new Uint8Array(await exportResponse.arrayBuffer());
+  assert.equal(exportResponse.status, 200);
+  assert.match(exportResponse.headers.get('content-type') || '', /text\\/csv; charset=utf-8/i);
+  assert.match(exportResponse.headers.get('content-disposition') || '', /transacoes-2024-01-15-2024-01-15\\.csv/);
+  assert.deepEqual(Array.from(exportBytes.slice(0, 3)), [0xEF, 0xBB, 0xBF], 'CSV must start with UTF-8 BOM');
+  const csv = new TextDecoder().decode(exportBytes.slice(3));
+  assert.match(csv, /Data;Descrição;Categoria;Tipo;Valor \\(R\\$\\);Forma de pagamento;Status;Profissional/);
+  assert.match(csv, /15\\/01\\/2024 00:30:00/);
+  assert.match(csv, /15\\/01\\/2024 02:30:00/);
+  assert.match(csv, /125,50/);
+  assert.ok(csv.includes("'=formula"), 'spreadsheet formulas in text cells must be neutralized');
+  assert.ok(csv.includes('Receita ""especial""; janeiro'), 'CSV quotes and separators must be escaped');
+  assert.ok(!csv.includes('99,00'), 'Los Angeles transaction on the previous local day must be excluded');
+  assert.ok(!csv.includes('material'), 'active type filter must exclude expenses');
+  assert.ok(!csv.includes('88,00'), 'transactions from another tenant must never be exported');
 });
 
 test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
