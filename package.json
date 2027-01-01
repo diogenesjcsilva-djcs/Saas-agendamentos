@@ -21,7 +21,8 @@
     "test:db-config": "tsx --test src/lib/db-config.test.ts",
     "db:migrate:issue-25": "tsx src/scripts/run-issue-25-migration.ts up",
     "db:rollback:issue-25": "tsx src/scripts/run-issue-25-migration.ts down",
-    "test:bookings-revenue": "node --test test/integration/bookings-revenue.test.mjs"
+    "test:bookings-revenue": "node --test test/integration/bookings-revenue.test.mjs",
+    "test:ui": "node --import tsx --test test/ui/*.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
