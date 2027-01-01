@@ -14,7 +14,7 @@ const shiftDate = (value: string, days: number) => {
   const date = new Date(Date.UTC(year, month - 1, day + days));
   return date.toISOString().slice(0, 10);
 };
-const dateLabel = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" }).format(new Date(value));
+const dateLabel = (value: string) => { const [year, month, day] = value.split("-").map(Number); return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, day))); };
 
 export default function FinanceiroOverview() {
   const [professionals, setProfessionals] = useState<FinanceiroProfessional[]>([]);
