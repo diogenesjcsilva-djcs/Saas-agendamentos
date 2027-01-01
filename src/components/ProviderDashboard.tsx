@@ -61,6 +61,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { addCalendarDays, getZonedDateTimeParts } from "../lib/timezone.js";
+import { getPublicTenantUrl, PUBLIC_APP_URL } from "../lib/public-url.js";
 import FinanceiroDashboard from "./FinanceiroDashboard.js";
 import Button from "./ui/Button.js";
 import IconButton from "./ui/IconButton.js";
@@ -702,23 +703,6 @@ export default function ProviderDashboard({
             <Clock className="w-4 h-4 shrink-0" />
             Agenda & Bloqueios
           </Button>
-
-          {isTenantAdmin && (
-            <Button
-              variant="none"
-              size="none"
-              onClick={() => setActiveTab("financeiro")}
-              aria-current={activeTab === "financeiro" ? "page" : undefined}
-              className={`min-h-11 px-4 py-2.5 rounded-xl text-xs font-semibold gap-2.5 justify-start text-left md:w-full whitespace-nowrap shrink-0 ${
-                activeTab === "financeiro"
-                  ? "bg-[var(--tenant-accent)] text-white shadow-md"
-                  : "text-gray-500 hover:text-slate-900 hover:bg-gray-100"
-              }`}
-            >
-              <DollarSign className="w-4 h-4 shrink-0" />
-              Financeiro
-            </Button>
-          )}
 
           {isTenantAdmin && (
             <Button
@@ -1705,7 +1689,7 @@ export default function ProviderDashboard({
                   <Field label="URL / Slug Personalizado do Portal" variant="default" htmlFor="settings-slug">
                     <div className="flex items-center gap-2">
                       <span className="bg-gray-50 text-gray-500 px-3 py-2.5 rounded-xl border border-gray-200 font-mono text-xs select-none shrink-0">
-                        useagendeai.app.br/
+                        useagendeai.vercel.app/
                       </span>
                       <Input
                         id="settings-slug"
@@ -1729,7 +1713,7 @@ export default function ProviderDashboard({
                         Link público para seus clientes agendarem
                       </span>
                       <p className="text-xs text-slate-700 font-mono truncate">
-                        {window.location.origin}/{settingsSlug || tenant?.slug || "agendar"}
+                        {getPublicTenantUrl(settingsSlug || tenant?.slug || "agendar")}
                       </p>
                     </div>
 
@@ -1739,7 +1723,7 @@ export default function ProviderDashboard({
                         size="none"
                         type="button"
                         onClick={() => {
-                          const link = `${window.location.origin}/${settingsSlug || tenant?.slug || ""}`;
+                          const link = getPublicTenantUrl(settingsSlug || tenant?.slug || "");
                           navigator.clipboard.writeText(link);
                           setCopiedLink(true);
                           setTimeout(() => setCopiedLink(false), 2500);
@@ -1760,7 +1744,7 @@ export default function ProviderDashboard({
                       </Button>
 
                       <a
-                        href={`/${settingsSlug || tenant?.slug || ""}`}
+                        href={getPublicTenantUrl(settingsSlug || tenant?.slug || "")}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[var(--tenant-accent)] hover:bg-[var(--tenant-accent-strong)] text-white text-xs font-bold transition-colors"
@@ -1788,8 +1772,6 @@ export default function ProviderDashboard({
             </form>
           </div>
         )}
-
-        {activeTab === "financeiro" && isTenantAdmin && <FinanceiroDashboard />}
 
         {activeTab === "financeiro" && isTenantAdmin && <FinanceiroDashboard />}
       </div>
