@@ -127,10 +127,11 @@ test('Tab and Shift+Tab stay inside the dialog', async () => {
   assert.equal(document.activeElement, last);
 });
 
-test('Escape requests close, while clicking the backdrop does not dismiss the dialog', async () => {
+test('Escape respects the caller guard while saving and backdrop clicks do not dismiss', async () => {
   let closeRequests = 0;
+  let saving = true;
   const { host } = await renderModal({
-    onClose: () => { closeRequests += 1; },
+    onClose: () => { if (!saving) closeRequests += 1; },
     children: createElement('button', { type: 'button' }, 'Continuar')
   });
 
@@ -140,6 +141,10 @@ test('Escape requests close, while clicking the backdrop does not dismiss the di
   }));
   assert.equal(closeRequests, 0);
 
+  key('Escape');
+  assert.equal(closeRequests, 0);
+
+  saving = false;
   key('Escape');
   assert.equal(closeRequests, 1);
 });
