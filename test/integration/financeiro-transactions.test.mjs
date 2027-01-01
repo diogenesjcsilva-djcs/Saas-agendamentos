@@ -227,6 +227,57 @@ test('PATCH edits only pending manual expenses and keeps tenant isolation', asyn
   assert.equal(deniedPaidEdit.response.status, 409);
 });
 
+test('CSV export uses active filters, professional timezones, UTF-8 BOM and tenant isolation', async () => {
+  await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
+
+  const previousLocalDay = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 9900, category: 'servico', professionalId: providerA,
+    incurredAt: '2024-01-15T07:30:00.000Z'
+  }});
+  const includedLosAngeles = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 12550, category: '=formula', description: 'Receita "especial"; janeiro',
+    professionalId: providerA, incurredAt: '2024-01-15T08:30:00.000Z'
+  }});
+  const includedRecife = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 4500, category: 'servico', professionalId: providerARecife,
+    incurredAt: '2024-01-15T05:30:00.000Z'
+  }});
+  const excludedExpense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 3200, category: 'material', professionalId: providerA,
+    incurredAt: '2024-01-15T08:45:00.000Z'
+  }});
+  const foreignTenant = await request('/financeiro/transactions', { method: 'POST', token: tokenB, body: {
+    type: 'receita', amountCents: 8800, category: 'servico',
+    incurredAt: '2024-01-15T12:00:00.000Z'
+  }});
+  for (const created of [previousLocalDay, includedLosAngeles, includedRecife, excludedExpense, foreignTenant]) {
+    assert.equal(created.response.status, 201, JSON.stringify(created.data));
+  }
+
+  const exported = await request(
+    '/financeiro/transactions/export?from=2024-01-15&to=2024-01-15&type=receita&status=pendente',
+    { token: tokenA }
+  );
+  assert.equal(exported.response.status, 200, String(exported.data));
+  assert.match(exported.response.headers.get('content-type') || '', /text\/csv; charset=utf-8/i);
+  assert.match(exported.response.headers.get('content-disposition') || '', /transacoes-2024-01-15-2024-01-15\.csv/);
+  assert.ok(exported.data.charCodeAt(0) === 0xFEFF, 'CSV must start with UTF-8 BOM');
+  assert.match(exported.data, /Data;Descrição;Categoria;Tipo;Valor \(R\$\);Forma de pagamento;Status;Profissional/);
+  assert.match(exported.data, /15\/01\/2024 00:30:00/);
+  assert.match(exported.data, /15\/01\/2024 02:30:00/);
+  assert.match(exported.data, /125,50/);
+  assert.match(exported.data, /'=?formula/);
+  assert.match(exported.data, /Receita ""especial""; janeiro/);
+  assert.ok(!exported.data.includes(previousLocalDay.data.id));
+  assert.ok(!exported.data.includes(excludedExpense.data.id));
+  assert.ok(!exported.data.includes(foreignTenant.data.id));
+
+  const missingRange = await request('/financeiro/transactions/export?from=2024-01-15', { token: tokenA });
+  assert.equal(missingRange.response.status, 400);
+  const reversedRange = await request('/financeiro/transactions/export?from=2024-02-02&to=2024-01-01', { token: tokenA });
+  assert.equal(reversedRange.response.status, 400);
+});
+
 test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
   const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
     type: 'despesa', amountCents: 3200, category: 'material'
