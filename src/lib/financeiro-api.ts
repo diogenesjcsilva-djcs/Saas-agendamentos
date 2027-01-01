@@ -171,3 +171,24 @@ export const updateFinanceiroTransaction = (id: string, data: {
 }) => request<FinanceiroTransaction>(`/transactions/${encodeURIComponent(id)}`, {
   method: "PATCH", body: JSON.stringify(data)
 });
+
+
+export interface FinanceiroDashboardData {
+  professional: { id: string; name: string; timeZone: string };
+  summary: {
+    dayCashCents: number;
+    monthCashCents: number;
+    periodRevenueCents: number;
+    periodExpenseCents: number;
+    periodBalanceCents: number;
+  };
+  trend: { date: string; revenueCents: number; expenseCents: number }[];
+  upcomingReceivables: {
+    id: string; amountCents: number; category: string; description: string | null;
+    incurredAt: string; professionalName: string;
+  }[];
+}
+export const getFinanceiroDashboard = (filters: { professionalId: string; periodStart: string; periodEnd: string }) => {
+  const params = new URLSearchParams({ professionalId: filters.professionalId, from: filters.periodStart, to: filters.periodEnd });
+  return request<FinanceiroDashboardData>(`/dashboard?${params.toString()}`);
+};

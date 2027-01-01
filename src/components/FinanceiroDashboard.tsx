@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Calculator, CheckCircle, Clock3, History, Plus, RefreshCw, Users, Wallet, X } from "lucide-react";
+import { Calculator, CheckCircle, Clock3, History, Plus, RefreshCw, TrendingUp, Users, Wallet, X } from "lucide-react";
 import Modal from "./ui/Modal.js";
 import FinanceiroTransactions from "./FinanceiroTransactions.js";
+import FinanceiroOverview from "./FinanceiroOverview.js";
 import {
   CommissionClosure, CommissionPreview, CommissionRule, FinanceiroProfessional,
   createCommissionClosure, createCommissionRule, createFinanceiroProfessional,
@@ -10,7 +11,7 @@ import {
   updateCommissionRule, updateFinanceiroProfessional
 } from "../lib/financeiro-api";
 
-type Section = "transactions" | "professionals" | "rules" | "closing" | "history";
+type Section = "overview" | "transactions" | "professionals" | "rules" | "closing" | "history";
 type ProfessionalForm = { name: string; email: string; bio: string; timeZone: string; commissionDefault: string };
 
 const emptyForm: ProfessionalForm = { name: "", email: "", bio: "", timeZone: "America/Recife", commissionDefault: "0" };
@@ -54,7 +55,7 @@ const todayInZone = (timeZone = "America/Recife") => {
 };
 
 export default function FinanceiroDashboard() {
-  const [section, setSection] = useState<Section>("professionals");
+  const [section, setSection] = useState<Section>("overview");
   const [professionals, setProfessionals] = useState<FinanceiroProfessional[]>([]);
   const [rules, setRules] = useState<CommissionRule[]>([]);
   const [closures, setClosures] = useState<CommissionClosure[]>([]);
@@ -261,6 +262,7 @@ export default function FinanceiroDashboard() {
   };
 
   const tabs: { id: Section; label: string; icon: React.ReactNode }[] = [
+    { id: "overview", label: "Visão geral", icon: <TrendingUp className="h-4 w-4" /> },
     { id: "transactions", label: "Transações", icon: <Wallet className="h-4 w-4" /> },
     { id: "professionals", label: "Profissionais", icon: <Users className="h-4 w-4" /> },
     { id: "rules", label: "Comissões", icon: <Calculator className="h-4 w-4" /> },
@@ -288,6 +290,7 @@ export default function FinanceiroDashboard() {
         {tabs.map(tab => <button key={tab.id} type="button" onClick={() => { setSection(tab.id); setError(""); setSuccess(""); }} className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition-colors sm:gap-2 sm:px-3 sm:text-sm ${section === tab.id ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>{tab.icon}{tab.label}</button>)}
       </nav>
 
+      {section === "overview" && <FinanceiroOverview />}
       {section === "transactions" && <FinanceiroTransactions />}
 
       {section === "professionals" && <div className="space-y-4">

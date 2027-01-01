@@ -355,6 +355,58 @@ router.post('/transactions', async (req: AuthenticatedRequest, res: Response) =>
   }
 });
 
+
+router.get('/dashboard', async (req: AuthenticatedRequest, res: Response) => {
+  const professionalId = req.query.professionalId;
+  const periodStart = req.query.from;
+  const periodEnd = req.query.to;
+  if (typeof professionalId !== 'string' || !professionalId.trim() ||
+      !validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart ||
+      (Date.parse(periodEnd + 'T00:00:00Z') - Date.parse(periodStart + 'T00:00:00Z')) / 86400000 > 366) {
+    return res.status(400).json({ error: 'Profissional e período válido são obrigatórios (máximo de 367 dias).' });
+  }
+  try {
+    const professional = await pool.query(
+      "SELECT id, name, COALESCE(time_zone, 'America/Recife') AS time_zone FROM providers WHERE id=$1 AND tenant_id=$2 AND active=TRUE",
+      [professionalId, req.user!.tenantId]
+    );
+    if (!professional.rowCount) return res.status(404).json({ error: 'Profissional ativo não encontrado neste estabelecimento.' });
+    const zone = professional.rows[0].time_zone;
+    const [summary, trend, upcoming] = await Promise.all([
+      pool.query(
+        "WITH scoped AS (SELECT t.type,t.status,t.amount_cents,t.incurred_at,(t.incurred_at AT TIME ZONE $3)::date AS local_date FROM transactions t WHERE t.tenant_id=$1 AND t.professional_id=$2) SELECT COALESCE(SUM(amount_cents) FILTER (WHERE type='receita' AND status='pago' AND local_date=(NOW() AT TIME ZONE $3)::date),0)::bigint AS day_revenue, COALESCE(SUM(amount_cents) FILTER (WHERE type='despesa' AND status='pago' AND local_date=(NOW() AT TIME ZONE $3)::date),0)::bigint AS day_expense, COALESCE(SUM(amount_cents) FILTER (WHERE type='receita' AND status='pago' AND local_date >= date_trunc('month', NOW() AT TIME ZONE $3)::date),0)::bigint AS month_revenue, COALESCE(SUM(amount_cents) FILTER (WHERE type='despesa' AND status='pago' AND local_date >= date_trunc('month', NOW() AT TIME ZONE $3)::date),0)::bigint AS month_expense, COALESCE(SUM(amount_cents) FILTER (WHERE type='receita' AND status='pago' AND local_date BETWEEN $4::date AND $5::date),0)::bigint AS period_revenue, COALESCE(SUM(amount_cents) FILTER (WHERE type='despesa' AND status='pago' AND local_date BETWEEN $4::date AND $5::date),0)::bigint AS period_expense FROM scoped",
+        [req.user!.tenantId, professionalId, zone, periodStart, periodEnd]
+      ),
+      pool.query(
+        "WITH days AS (SELECT generate_series($3::date,$4::date,interval '1 day')::date AS day), scoped AS (SELECT (t.incurred_at AT TIME ZONE $5)::date AS day,t.type,t.amount_cents FROM transactions t WHERE t.tenant_id=$1 AND t.professional_id=$2 AND t.status='pago' AND t.incurred_at >= ($3::date::timestamp AT TIME ZONE $5) AND t.incurred_at < (($4::date + 1)::timestamp AT TIME ZONE $5)) SELECT to_char(days.day,'YYYY-MM-DD') AS date, COALESCE(SUM(scoped.amount_cents) FILTER (WHERE scoped.type='receita'),0)::bigint AS revenue_cents, COALESCE(SUM(scoped.amount_cents) FILTER (WHERE scoped.type='despesa'),0)::bigint AS expense_cents FROM days LEFT JOIN scoped ON scoped.day=days.day GROUP BY days.day ORDER BY days.day",
+        [req.user!.tenantId, professionalId, periodStart, periodEnd, zone]
+      ),
+      pool.query(
+        "SELECT t.id,t.amount_cents AS amount_cents,t.category,t.description,t.incurred_at,p.name AS professional_name FROM transactions t JOIN providers p ON p.id=t.professional_id AND p.tenant_id=t.tenant_id WHERE t.tenant_id=$1 AND t.professional_id=$2 AND t.type='receita' AND t.status='pendente' AND t.incurred_at >= NOW() ORDER BY t.incurred_at ASC,t.id ASC LIMIT 10",
+        [req.user!.tenantId, professionalId]
+      )
+    ]);
+    const totals = summary.rows[0];
+    const dayRevenue = Number(totals.day_revenue), dayExpense = Number(totals.day_expense);
+    const monthRevenue = Number(totals.month_revenue), monthExpense = Number(totals.month_expense);
+    const periodRevenue = Number(totals.period_revenue), periodExpense = Number(totals.period_expense);
+    res.json({
+      professional: { id: professionalId, name: professional.rows[0].name, timeZone: zone },
+      summary: {
+        dayCashCents: dayRevenue - dayExpense,
+        monthCashCents: monthRevenue - monthExpense,
+        periodRevenueCents: periodRevenue,
+        periodExpenseCents: periodExpense,
+        periodBalanceCents: periodRevenue - periodExpense
+      },
+      trend: trend.rows.map(row => ({ date: row.date, revenueCents: Number(row.revenue_cents), expenseCents: Number(row.expense_cents) })),
+      upcomingReceivables: upcoming.rows.map(row => ({ id: row.id, amountCents: Number(row.amount_cents), category: row.category, description: row.description, incurredAt: row.incurred_at, professionalName: row.professional_name }))
+    });
+  } catch {
+    res.status(500).json({ error: 'Não foi possível carregar o dashboard financeiro.' });
+  }
+});
+
 router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => {
   const { type, periodStart, periodEnd, paymentMethod, professionalId, status } = req.query;
   if ((type !== undefined && !['receita', 'despesa'].includes(String(type))) ||
