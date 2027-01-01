@@ -590,6 +590,7 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-slate-50 flex flex-col selection:bg-indigo-500 selection:text-white font-sans antialiased text-gray-800">
       
       <TopBar
@@ -1055,5 +1056,6 @@ export default function App() {
       </footer>
 
     </div>
+    </MotionConfig>
   );
 }
