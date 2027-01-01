@@ -91,6 +91,15 @@ export default function FinanceiroTransactions() {
   const updateFilter = (key: keyof FinanceiroTransactionFilters, value: string) => {
     const next = { ...filters, [key]: value || undefined };
     setFilters(next);
+    if ((key === "periodStart" || key === "periodEnd") &&
+        (!next.periodStart || !next.periodEnd)) {
+      void load({ ...next, periodStart: undefined, periodEnd: undefined });
+      return;
+    }
+    if (next.periodStart && next.periodEnd && next.periodEnd < next.periodStart) {
+      setError("A data final deve ser igual ou posterior à data inicial.");
+      return;
+    }
     void load(next);
   };
 
