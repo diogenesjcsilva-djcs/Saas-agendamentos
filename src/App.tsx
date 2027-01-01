@@ -16,7 +16,7 @@ import {
   Mail,
   Lock
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import Alert from "./components/ui/Alert.js";
 import Button from "./components/ui/Button.js";
 import Card, { cardClasses } from "./components/ui/Card.js";
