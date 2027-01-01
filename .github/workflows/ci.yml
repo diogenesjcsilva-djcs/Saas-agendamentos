@@ -62,6 +62,8 @@ jobs:
         run: npm run test:timezone
       - name: PostgreSQL connection configuration tests
         run: npm run test:db-config
+      - name: Modal keyboard and focus accessibility tests
+        run: npm run test:ui
       - name: Production build
         run: npm run build
 
