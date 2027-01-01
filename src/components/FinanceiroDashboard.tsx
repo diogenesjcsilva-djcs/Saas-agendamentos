@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Calculator, CheckCircle, Clock3, History, Plus, RefreshCw, Users, Wallet, X } from "lucide-react";
+import Modal from "./ui/Modal.js";
 import {
   CommissionClosure, CommissionPreview, CommissionRule, FinanceiroProfessional,
   createCommissionClosure, createCommissionRule, createFinanceiroProfessional,
