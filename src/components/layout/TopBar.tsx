@@ -9,6 +9,7 @@ import { Tenant } from "../../types";
 import Button from "../ui/Button.js";
 import IconButton from "../ui/IconButton.js";
 import BrandMark from "./BrandMark.js";
+import { getPublicTenantUrl, PUBLIC_APP_URL } from "../../lib/public-url.js";
 
 export type TopBarWidth = "wide" | "narrow";
 
@@ -188,7 +189,7 @@ export default function TopBar({
               {tenant ? tenant.name : "useagendeai"}
             </span>
             <span className="block text-3xs text-gray-500 font-mono mt-0.5 truncate">
-              {tenant ? `${tenant.slug}.useagendeai.app.br` : "useagendeai.app.br"}
+              {tenant ? getPublicTenantUrl(tenant.slug).replace(/^https:\/\//, "") : PUBLIC_APP_URL.replace(/^https:\/\//, "")}
             </span>
           </span>
         </button>
