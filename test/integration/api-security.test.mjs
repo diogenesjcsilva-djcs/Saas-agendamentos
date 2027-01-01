@@ -16,12 +16,13 @@ let nonAdminToken;
 let nonAdminProviderId;
 let nonAdminTenantId;
 
-async function request(path, { method = 'GET', token, body } = {}) {
+async function request(path, { method = 'GET', token, body, headers = {} } = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       ...(body ? { 'content-type': 'application/json' } : {}),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...headers,
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -311,7 +312,11 @@ test('authenticated client cannot book under a different email address', async (
 test('authentication rate limit is enforced by the shared PostgreSQL counter', async () => {
   const statuses = [];
   for (let attempt = 0; attempt < 25; attempt += 1) {
-    const result = await request('/auth/login', { method: 'POST', body: { email: `missing-${attempt}@example.test`, password: 'wrong-password' } });
+    const result = await request('/auth/login', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '198.51.100.42' },
+      body: { email: `missing-${attempt}@example.test`, password: 'wrong-password' },
+    });
     statuses.push(result.response.status);
     if (result.response.status === 429) break;
   }
