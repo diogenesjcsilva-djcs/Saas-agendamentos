@@ -450,7 +450,7 @@ router.get('/transactions/export', async (req: AuthenticatedRequest, res: Respon
 
     const csvCell = (value: unknown) => {
       let text = value === null || value === undefined ? '' : String(value);
-      if (/^[\\s\\u0000-\\u001f]*[=+\\-@]/.test(text)) text = "'" + text;
+      if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text = "'" + text;
       return '"' + text.replace(/"/g, '""') + '"';
     };
     const paymentLabels: Record<string, string> = {
@@ -473,7 +473,7 @@ router.get('/transactions/export', async (req: AuthenticatedRequest, res: Respon
         row.professionalName || ''
       ])
     ];
-    const csv = String.fromCharCode(0xFEFF) + rows.map(row => row.map(csvCell).join(';')).join('\\r\\n') + '\\r\\n';
+    const csv = String.fromCharCode(0xFEFF) + rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
     const filename = 'transacoes-' + periodStart + '-' + periodEnd + '.csv';
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
