@@ -58,6 +58,10 @@ interface ModalProps {
   labelledBy?: string;
   /** Alternativa ao `labelledBy`, quando o título não existe no DOM. */
   ariaLabel?: string;
+  /** Optional accessible description for the dialog content. */
+  describedBy?: string;
+  /** Confirmation dialogs should use alertdialog semantics. */
+  role?: "dialog" | "alertdialog";
   className?: string;
 }
 
@@ -72,6 +76,8 @@ export default function Modal({
   showClose = false,
   labelledBy,
   ariaLabel,
+  describedBy,
+  role = "dialog",
   className = "",
 }: ModalProps) {
   const panelRef = useRef<any>(null);
@@ -169,9 +175,10 @@ export default function Modal({
               tamanho na animação e o ✕ sai do lugar. */}
           <motion.div
             ref={panelRef}
-            role="dialog"
+            role={role}
             aria-modal="true"
             aria-labelledby={labelledBy}
+            aria-describedby={describedBy}
             aria-label={labelledBy ? undefined : ariaLabel}
             tabIndex={-1}
             initial={{ scale: 0.95, opacity: 0 }}
