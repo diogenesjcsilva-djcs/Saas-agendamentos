@@ -109,6 +109,30 @@ export interface FinanceiroTransactionFilters {
   status?: FinanceiroTransaction["status"];
 }
 
+export const downloadFinanceiroTransactions = async (filters: FinanceiroTransactionFilters): Promise<Blob> => {
+  if (!filters.periodStart || !filters.periodEnd) {
+    throw new Error("Selecione as datas inicial e final para exportar o período.");
+  }
+  const params = new URLSearchParams({
+    from: filters.periodStart,
+    to: filters.periodEnd,
+    ...Object.fromEntries(
+      Object.entries(filters).filter(([key, value]) =>
+        key !== "periodStart" && key !== "periodEnd" && typeof value === "string"
+      )
+    )
+  });
+  const token = localStorage.getItem("token");
+  const response = await fetch(`${base}/transactions/export?${params.toString()}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.error || "Não foi possível exportar as transações.");
+  }
+  return response.blob();
+};
+
 export const listFinanceiroTransactions = (filters: FinanceiroTransactionFilters = {}) => {
   const params = new URLSearchParams(
     Object.entries(filters).filter((entry): entry is [string, string] => typeof entry[1] === "string")
