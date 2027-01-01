@@ -94,21 +94,19 @@ function key(keyName, options = {}) {
 }
 
 test('Modal exposes dialog semantics and moves focus into the first control', async () => {
-  const first = createElement('button', { type: 'button' }, 'Primeira ação');
-  const { host } = await renderModal({ children: [
+  const { host } = await renderModal({ role: 'alertdialog', children: [
     createElement('h2', { id: 'dialog-title', key: 'title' }, 'Título do diálogo'),
     createElement('p', { id: 'dialog-description', key: 'description' }, 'Descrição do diálogo'),
     createElement('button', { type: 'button', key: 'first' }, 'Primeira ação'),
     createElement('button', { type: 'button', key: 'last' }, 'Última ação')
   ] });
 
-  const dialog = host.querySelector('[role="dialog"]');
+  const dialog = host.querySelector('[role="alertdialog"]');
   assert.ok(dialog);
   assert.equal(dialog.getAttribute('aria-modal'), 'true');
   assert.equal(dialog.getAttribute('aria-labelledby'), 'dialog-title');
   assert.equal(dialog.getAttribute('aria-describedby'), 'dialog-description');
   assert.equal(document.activeElement.textContent, 'Primeira ação');
-  void first;
 });
 
 test('Tab and Shift+Tab stay inside the dialog', async () => {
@@ -147,10 +145,14 @@ test('Escape requests close, while clicking the backdrop does not dismiss the di
 });
 
 test('focus returns to the opener when the dialog unmounts', async () => {
-  const { root, trigger } = await renderModal({
+  const { root, host, trigger } = await renderModal({
     children: createElement('button', { type: 'button' }, 'Confirmar')
   });
 
   await act(async () => root.unmount());
   assert.equal(document.activeElement, trigger);
+  const index = mounted.findIndex(item => item.root === root);
+  if (index >= 0) mounted.splice(index, 1);
+  host.remove();
+  trigger.remove();
 });
