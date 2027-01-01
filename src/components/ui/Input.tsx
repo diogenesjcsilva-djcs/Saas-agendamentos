@@ -9,12 +9,12 @@ import { FOCUS_RING, SURFACE, type ControlSurface, type ControlTone } from "./co
 export type InputSize = "xs" | "sm" | "md" | "lg";
 
 const SIZES: Record<InputSize, { field: string; iconField: string; iconLeft: string }> = {
-  // `xs` é o campo de célula: grade de horários, onde a altura tem de bater com
-  // a das caixas de seleção ao lado.
-  xs: { field: "py-1 text-xs", iconField: "pl-9 pr-4", iconLeft: "left-3" },
-  sm: { field: "py-2 text-xs", iconField: "pl-9 pr-4", iconLeft: "left-3" },
-  md: { field: "py-2.5 text-xs", iconField: "pl-10 pr-4", iconLeft: "left-3.5" },
-  lg: { field: "py-2.5 text-sm", iconField: "pl-10 pr-4", iconLeft: "left-3" },
+  // xs é o campo de célula da grade de horários. No mobile, 16px melhora
+  // a leitura; em telas maiores a densidade original é preservada.
+  xs: { field: "py-1 text-base sm:text-xs", iconField: "pl-9 pr-4", iconLeft: "left-3" },
+  sm: { field: "py-2 text-base sm:text-xs", iconField: "pl-9 pr-4", iconLeft: "left-3" },
+  md: { field: "py-2.5 text-base sm:text-xs", iconField: "pl-10 pr-4", iconLeft: "left-3.5" },
+  lg: { field: "py-2.5 text-base sm:text-sm", iconField: "pl-10 pr-4", iconLeft: "left-3" },
 };
 
 interface InputProps {
@@ -23,7 +23,7 @@ interface InputProps {
   tone?: ControlTone;
   size?: InputSize;
   surface?: ControlSurface;
-  /** `bare` é o campo sem moldura, para entrar em grupos compostos. */
+  /** bare é o campo sem moldura, para entrar em grupos compostos. */
   bare?: boolean;
   className?: string;
   [key: string]: any;

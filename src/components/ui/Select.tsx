@@ -23,7 +23,7 @@ export default function Select({
   return (
     <select
       {...rest}
-      className={`w-full border border-gray-200 rounded-xl focus:outline-none transition-all font-semibold cursor-pointer px-3 py-2 text-xs ${SURFACE[surface]} ${FOCUS_RING[tone]} ${className}`}
+      className={`w-full border border-gray-200 rounded-xl focus:outline-none transition-all font-semibold cursor-pointer px-3 py-2 text-base sm:text-xs ${SURFACE[surface]} ${FOCUS_RING[tone]} ${className}`}
     >
       {children}
     </select>

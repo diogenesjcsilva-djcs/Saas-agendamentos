@@ -16,7 +16,7 @@ import {
   Mail,
   Lock
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import Alert from "./components/ui/Alert.js";
 import Button from "./components/ui/Button.js";
 import Card, { cardClasses } from "./components/ui/Card.js";
@@ -591,6 +591,7 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-slate-50 flex flex-col selection:bg-indigo-500 selection:text-white font-sans antialiased text-gray-800">
       
       <TopBar
@@ -1050,5 +1051,6 @@ export default function App() {
       </footer>
 
     </div>
+    </MotionConfig>
   );
 }
