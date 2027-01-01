@@ -59,7 +59,8 @@ export default function FinanceiroTransactions() {
   const [showForm, setShowForm] = useState(false);
   const [paymentMethods, setPaymentMethods] = useState<Record<string, PaymentMethod | "">>({});
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);\n  const [exporting, setExporting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
