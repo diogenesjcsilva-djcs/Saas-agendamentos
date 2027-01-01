@@ -37,7 +37,8 @@ const todayInZone = (timeZone: string) => {
   return `${part("year")}-${part("month")}-${part("day")}`;
 };
 function parseAmountCents(value: string): number {
-  const normalized = value.trim().replace(/\s/g, "").replace(/\./g, "").replace(",", ".");
+  const raw = value.trim().replace(/\s/g, "");
+  const normalized = raw.includes(",") ? raw.replace(/\./g, "").replace(",", ".") : raw;
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(normalized);
   if (!match) throw new Error("Informe um valor válido, com até duas casas decimais.");
   const cents = Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
