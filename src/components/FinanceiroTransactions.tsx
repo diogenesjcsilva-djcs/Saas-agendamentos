@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, Download, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import {
-  createFinanceiroTransaction, deleteFinanceiroTransaction, FinanceiroProfessional,
+  createFinanceiroTransaction, deleteFinanceiroTransaction, downloadFinanceiroTransactions, FinanceiroProfessional,
   FinanceiroTransaction, FinanceiroTransactionFilters, listFinanceiroProfessionals,
   listFinanceiroTransactions, updateFinanceiroTransactionStatus, updateFinanceiroTransaction
 } from "../lib/financeiro-api";
@@ -60,6 +60,7 @@ export default function FinanceiroTransactions() {
   const [paymentMethods, setPaymentMethods] = useState<Record<string, PaymentMethod | "">>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
@@ -173,6 +174,35 @@ export default function FinanceiroTransactions() {
     }
   };
 
+  const exportCsv = async () => {
+    if (!filters.periodStart || !filters.periodEnd) {
+      setError("Selecione as datas inicial e final para exportar o período.");
+      return;
+    }
+    if (filters.periodEnd < filters.periodStart) {
+      setError("A data final deve ser igual ou posterior à data inicial.");
+      return;
+    }
+    setExporting(true);
+    setError("");
+    try {
+      const blob = await downloadFinanceiroTransactions(filters);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `transacoes-${filters.periodStart}-${filters.periodEnd}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+      setSuccess("Arquivo CSV preparado para download.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Não foi possível exportar as transações.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const remove = async (item: FinanceiroTransaction) => {
     if (!window.confirm("Excluir esta despesa manual? Essa ação não pode ser desfeita.")) return;
     setSaving(true);
@@ -220,7 +250,7 @@ export default function FinanceiroTransactions() {
         <div className="flex items-end justify-end lg:col-span-3"><button type="button" onClick={() => { setFilters({}); void load({}); }} className="min-h-10 rounded-lg px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Limpar filtros</button></div>
       </div>
 
-      <div className="flex items-center justify-between gap-3"><p className="text-sm text-slate-500">{transactions.length} lançamento(s) · limite de 500 por consulta</p><button type="button" onClick={() => void load()} className="inline-flex min-h-9 items-center gap-2 rounded-lg px-3 text-xs font-semibold text-slate-600 hover:bg-slate-100"><RefreshCw className="h-3.5 w-3.5" /> Atualizar</button></div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-slate-500">{transactions.length} lançamento(s) · limite de 500 por consulta</p><div className="flex flex-wrap items-center gap-2"><button type="button" onClick={() => void exportCsv()} disabled={exporting || !filters.periodStart || !filters.periodEnd || filters.periodEnd < filters.periodStart} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-indigo-200 px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"><Download className="h-4 w-4" /> {exporting ? "Exportando..." : "Exportar período"}</button><button type="button" onClick={() => void load()} className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-slate-600 hover:bg-slate-100"><RefreshCw className="h-4 w-4" /> Atualizar</button></div></div>
 
       {loading ? <div className="flex min-h-40 items-center justify-center gap-2 text-sm text-slate-500"><RefreshCw className="h-4 w-4 animate-spin" /> Carregando transações...</div> :
         transactions.length === 0 ? <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center"><p className="font-semibold text-slate-800">Nenhum lançamento encontrado</p><p className="mt-1 text-sm text-slate-500">Ajuste os filtros ou cadastre uma receita ou despesa.</p></div> :

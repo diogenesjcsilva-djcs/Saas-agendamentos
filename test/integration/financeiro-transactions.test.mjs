@@ -227,7 +227,51 @@ test('PATCH edits only pending manual expenses and keeps tenant isolation', asyn
   assert.equal(deniedPaidEdit.response.status, 409);
 });
 
+test('CSV export uses active filters, professional timezones, UTF-8 BOM and tenant isolation', async () => {
+  // Integration cases share one client IP; reset the isolated test limiter window between scenarios.
+  await db.query('DELETE FROM rate_limit_counters');
+  await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
+  const suffix = Date.now();
+  const ids = [
+    'csv-previous-' + suffix,
+    'csv-los-angeles-' + suffix,
+    'csv-recife-' + suffix,
+    'csv-expense-' + suffix,
+    'csv-foreign-' + suffix
+  ];
+  await db.query(
+    'INSERT INTO transactions (id, tenant_id, type, amount_cents, status, professional_id, category, description, incurred_at) VALUES ' +
+    "($1,$2,'receita',9900,'pendente',$3,'servico',NULL,'2024-01-15T07:30:00.000Z')," +
+    "($4,$2,'receita',12550,'pendente',$3,'=formula','Receita \"especial\"; janeiro','2024-01-15T08:30:00.000Z')," +
+    "($5,$2,'receita',4500,'pendente',$6,'servico',NULL,'2024-01-15T05:30:00.000Z')," +
+    "($7,$2,'despesa',3200,'pendente',$3,'material',NULL,'2024-01-15T08:45:00.000Z')," +
+    "($8,$9,'receita',8800,'pendente',$10,'servico',NULL,'2024-01-15T12:00:00.000Z')",
+    [ids[0], tenantA.id, providerA, ids[1], ids[2], providerARecife, ids[3], ids[4], tenantB.id, providerB]
+  );
+
+  const exportResponse = await fetch(
+    baseUrl + '/financeiro/transactions/export?from=2024-01-15&to=2024-01-15&type=receita&status=pendente',
+    { headers: { authorization: 'Bearer ' + tokenA } }
+  );
+  const exportBytes = new Uint8Array(await exportResponse.arrayBuffer());
+  assert.equal(exportResponse.status, 200);
+  assert.ok((exportResponse.headers.get('content-type') || '').includes('text/csv; charset=utf-8'));
+  assert.ok((exportResponse.headers.get('content-disposition') || '').includes('transacoes-2024-01-15-2024-01-15.csv'));
+  assert.deepEqual(Array.from(exportBytes.slice(0, 3)), [0xEF, 0xBB, 0xBF], 'CSV must start with UTF-8 BOM');
+  const csv = new TextDecoder().decode(exportBytes.slice(3));
+  assert.ok(csv.includes('"Data";"Descrição";"Categoria";"Tipo";"Valor (R$)";"Forma de pagamento";"Status";"Profissional"'));
+  assert.ok(csv.includes('15/01/2024 00:30:00'));
+  assert.ok(csv.includes('15/01/2024 02:30:00'));
+  assert.match(csv, /125,50/);
+  assert.ok(csv.includes("'=formula"), 'spreadsheet formulas in text cells must be neutralized');
+  assert.ok(csv.includes('Receita ""especial""; janeiro'), 'CSV quotes and separators must be escaped');
+  assert.ok(!csv.includes('99,00'), 'Los Angeles transaction on the previous local day must be excluded');
+  assert.ok(!csv.includes('material'), 'active type filter must exclude expenses');
+  assert.ok(!csv.includes('88,00'), 'transactions from another tenant must never be exported');
+});
+
 test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
+  await db.query('DELETE FROM rate_limit_counters');
   const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
     type: 'despesa', amountCents: 3200, category: 'material'
   }});

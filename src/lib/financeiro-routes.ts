@@ -403,6 +403,87 @@ router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => 
   }
 });
 
+router.get('/transactions/export', async (req: AuthenticatedRequest, res: Response) => {
+  const { type, status, paymentMethod, professionalId } = req.query;
+  const periodStart = req.query.from ?? req.query.periodStart;
+  const periodEnd = req.query.to ?? req.query.periodEnd;
+  if ((type !== undefined && !['receita', 'despesa'].includes(String(type))) ||
+      (status !== undefined && !['pendente', 'pago', 'cancelado'].includes(String(status))) ||
+      (paymentMethod !== undefined && !paymentMethods.includes(String(paymentMethod) as typeof paymentMethods[number])) ||
+      (professionalId !== undefined && (typeof professionalId !== 'string' || !professionalId.trim())) ||
+      !validDate(periodStart) || !validDate(periodEnd) || periodEnd < periodStart) {
+    return res.status(400).json({ error: 'Informe um período válido e filtros de exportação válidos.' });
+  }
+
+  try {
+    if (typeof professionalId === 'string') {
+      const professional = await getTenantProfessional(professionalId, req.user!.tenantId!);
+      if (!professional) return res.status(404).json({ error: 'Profissional não encontrado neste estabelecimento.' });
+    }
+
+    const values: unknown[] = [req.user!.tenantId];
+    const conditions = ['t.tenant_id=$1'];
+    const addFilter = (column: string, value: unknown) => {
+      values.push(value);
+      conditions.push('t.' + column + '=' + String.fromCharCode(36) + values.length);
+    };
+    if (type !== undefined) addFilter('type', type);
+    if (status !== undefined) addFilter('status', status);
+    if (paymentMethod !== undefined) addFilter('payment_method', paymentMethod);
+    if (professionalId !== undefined) addFilter('professional_id', professionalId);
+
+    values.push(periodStart, periodEnd);
+    const startIndex = values.length - 1;
+    const endIndex = values.length;
+    const dollar = String.fromCharCode(36);
+    conditions.push("t.incurred_at >= (" + dollar + startIndex + "::date::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+    conditions.push("t.incurred_at < ((" + dollar + endIndex + "::date + 1)::timestamp AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'))");
+
+    const result = await pool.query(
+      'SELECT t.amount_cents AS "amountCents", t.type, t.status, t.payment_method AS "paymentMethod", ' +
+      't.category, t.description, t.professional_id AS "professionalId", p.name AS "professionalName", ' +
+      "to_char(t.incurred_at AT TIME ZONE COALESCE(p.time_zone, 'America/Recife'), 'DD/MM/YYYY HH24:MI:SS') AS date " +
+      'FROM transactions t LEFT JOIN providers p ON p.id=t.professional_id AND p.tenant_id=t.tenant_id WHERE ' +
+      conditions.join(' AND ') + ' ORDER BY t.incurred_at ASC, t.id ASC',
+      values
+    );
+
+    const csvCell = (value: unknown) => {
+      let text = value === null || value === undefined ? '' : String(value);
+      if (/^[\s\u0000-\u001f]*[=+\-@]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    };
+    const paymentLabels: Record<string, string> = {
+      dinheiro: 'Dinheiro', pix: 'Pix', cartao_credito: 'Cartão de crédito',
+      cartao_debito: 'Cartão de débito', transferencia: 'Transferência'
+    };
+    const statusLabels: Record<string, string> = {
+      pendente: 'Pendente', pago: 'Pago', cancelado: 'Cancelado'
+    };
+    const rows = [
+      ['Data', 'Descrição', 'Categoria', 'Tipo', 'Valor (R$)', 'Forma de pagamento', 'Status', 'Profissional'],
+      ...result.rows.map(row => [
+        row.date,
+        row.description || '',
+        row.category,
+        row.type === 'receita' ? 'Receita' : 'Despesa',
+        String(Math.floor(Number(row.amountCents) / 100)) + ',' + String(Number(row.amountCents) % 100).padStart(2, '0'),
+        paymentLabels[row.paymentMethod] || 'Não informado',
+        statusLabels[row.status] || row.status,
+        row.professionalName || ''
+      ])
+    ];
+    const csv = String.fromCharCode(0xFEFF) + rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+    const filename = 'transacoes-' + periodStart + '-' + periodEnd + '.csv';
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).send(csv);
+  } catch {
+    return res.status(500).json({ error: 'Não foi possível exportar as transações.' });
+  }
+});
+
 router.patch('/transactions/:id', async (req: AuthenticatedRequest, res: Response) => {
   const body = req.body ?? {};
   const { status, paymentMethod } = body;
