@@ -304,3 +304,40 @@ test('DELETE is restricted to manual expenses and tenant-owned records', async (
   });
   assert.equal(deniedCommission.response.status, 409);
 });
+
+
+test('finance dashboard aggregates by professional timezone and isolates tenants', async () => {
+  await db.query('DELETE FROM rate_limit_counters');
+  await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
+  const suffix = Date.now();
+  const ids = ['dashboard-revenue-' + suffix, 'dashboard-expense-' + suffix, 'dashboard-old-day-' + suffix, 'dashboard-upcoming-' + suffix, 'dashboard-foreign-' + suffix];
+  await db.query(
+    'INSERT INTO transactions (id,tenant_id,type,amount_cents,status,professional_id,category,description,incurred_at) VALUES ' +
+    "($1,$2,'receita',12550,'pago',$3,'servico','Receita paga','2024-01-15T08:30:00.000Z')," +
+    "($4,$2,'despesa',3200,'pago',$3,'material','Despesa paga','2024-01-15T08:45:00.000Z')," +
+    "($5,$2,'receita',9900,'pago',$3,'servico','Dia anterior','2024-01-15T07:30:00.000Z')," +
+    "($6,$2,'receita',5000,'pendente',$3,'servico','Próximo recebimento',NOW() + interval '2 days')," +
+    "($7,$8,'receita',8800,'pago',$9,'servico','Outro tenant','2024-01-15T12:00:00.000Z')",
+    [ids[0], tenantA.id, providerA, ids[1], ids[2], ids[3], ids[4], tenantB.id, providerB]
+  );
+  const response = await request(
+    '/financeiro/dashboard?professionalId=' + encodeURIComponent(providerA) + '&from=2024-01-15&to=2024-01-15',
+    { token: tokenA }
+  );
+  assert.equal(response.response.status, 200, JSON.stringify(response.data));
+  assert.equal(response.data.professional.timeZone, 'America/Los_Angeles');
+  assert.equal(response.data.summary.periodRevenueCents, 12550);
+  assert.equal(response.data.summary.periodExpenseCents, 3200);
+  assert.equal(response.data.summary.periodBalanceCents, 9350);
+  assert.equal(response.data.trend.length, 1);
+  assert.equal(response.data.trend[0].date, '2024-01-15');
+  assert.equal(response.data.trend[0].revenueCents, 12550);
+  assert.equal(response.data.trend[0].expenseCents, 3200);
+  assert.ok(response.data.upcomingReceivables.some(item => item.id === ids[3]));
+  assert.ok(!response.data.trend.some(item => item.revenueCents === 8800), 'other tenant data must not leak');
+  const foreignProfessional = await request(
+    '/financeiro/dashboard?professionalId=' + encodeURIComponent(providerB) + '&from=2024-01-15&to=2024-01-15',
+    { token: tokenA }
+  );
+  assert.equal(foreignProfessional.response.status, 404);
+});
