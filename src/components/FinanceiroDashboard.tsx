@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Calculator, CheckCircle, Clock3, History, Plus, RefreshCw, Users, Wallet, X } from "lucide-react";
 import Modal from "./ui/Modal.js";
+import FinanceiroTransactions from "./FinanceiroTransactions.js";
 import {
   CommissionClosure, CommissionPreview, CommissionRule, FinanceiroProfessional,
   createCommissionClosure, createCommissionRule, createFinanceiroProfessional,
@@ -9,7 +10,7 @@ import {
   updateCommissionRule, updateFinanceiroProfessional
 } from "../lib/financeiro-api";
 
-type Section = "professionals" | "rules" | "closing" | "history";
+type Section = "transactions" | "professionals" | "rules" | "closing" | "history";
 type ProfessionalForm = { name: string; email: string; bio: string; timeZone: string; commissionDefault: string };
 
 const emptyForm: ProfessionalForm = { name: "", email: "", bio: "", timeZone: "America/Recife", commissionDefault: "0" };
@@ -260,6 +261,7 @@ export default function FinanceiroDashboard() {
   };
 
   const tabs: { id: Section; label: string; icon: React.ReactNode }[] = [
+    { id: "transactions", label: "Transações", icon: <Wallet className="h-4 w-4" /> },
     { id: "professionals", label: "Profissionais", icon: <Users className="h-4 w-4" /> },
     { id: "rules", label: "Comissões", icon: <Calculator className="h-4 w-4" /> },
     { id: "closing", label: "Fechamento", icon: <Wallet className="h-4 w-4" /> },
@@ -274,7 +276,7 @@ export default function FinanceiroDashboard() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Gestão do estabelecimento</p>
           <h1 id="financeiro-title" className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">Financeiro</h1>
-          <p className="mt-1 text-sm text-slate-500">Profissionais, comissões e fechamento de períodos.</p>
+          <p className="mt-1 text-sm text-slate-500">Transações, profissionais, comissões e fechamento de períodos.</p>
         </div>
         <button type="button" onClick={() => void load()} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto"><RefreshCw className="h-4 w-4" /> Atualizar</button>
       </header>
@@ -282,9 +284,11 @@ export default function FinanceiroDashboard() {
       {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       {success && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</div>}
 
-      <nav aria-label="Seções financeiras" className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2 sm:grid-cols-4">
+      <nav aria-label="Seções financeiras" className="grid grid-cols-2 gap-2 rounded-2xl border border-slate-200 bg-white p-2 sm:grid-cols-3 lg:grid-cols-5">
         {tabs.map(tab => <button key={tab.id} type="button" onClick={() => { setSection(tab.id); setError(""); setSuccess(""); }} className={`inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition-colors sm:gap-2 sm:px-3 sm:text-sm ${section === tab.id ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-100"}`}>{tab.icon}{tab.label}</button>)}
       </nav>
+
+      {section === "transactions" && <FinanceiroTransactions />}
 
       {section === "professionals" && <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="text-lg font-bold text-slate-900">Equipe</h2><p className="text-sm text-slate-500">Cadastre e mantenha os dados dos profissionais.</p></div><button type="button" onClick={beginCreate} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 sm:w-auto"><Plus className="h-4 w-4" /> Novo profissional</button></div>
