@@ -253,13 +253,13 @@ test('CSV export uses active filters, professional timezones, UTF-8 BOM and tena
   );
   const exportBytes = new Uint8Array(await exportResponse.arrayBuffer());
   assert.equal(exportResponse.status, 200);
-  assert.match(exportResponse.headers.get('content-type') || '', /text\\/csv; charset=utf-8/i);
-  assert.match(exportResponse.headers.get('content-disposition') || '', /transacoes-2024-01-15-2024-01-15\\.csv/);
+  assert.ok((exportResponse.headers.get('content-type') || '').includes('text/csv; charset=utf-8'));
+  assert.ok((exportResponse.headers.get('content-disposition') || '').includes('transacoes-2024-01-15-2024-01-15.csv'));
   assert.deepEqual(Array.from(exportBytes.slice(0, 3)), [0xEF, 0xBB, 0xBF], 'CSV must start with UTF-8 BOM');
   const csv = new TextDecoder().decode(exportBytes.slice(3));
-  assert.match(csv, /Data;Descrição;Categoria;Tipo;Valor \\(R\\$\\);Forma de pagamento;Status;Profissional/);
-  assert.match(csv, /15\\/01\\/2024 00:30:00/);
-  assert.match(csv, /15\\/01\\/2024 02:30:00/);
+  assert.ok(csv.includes('Data;Descrição;Categoria;Tipo;Valor (R$);Forma de pagamento;Status;Profissional'));
+  assert.ok(csv.includes('15/01/2024 00:30:00'));
+  assert.ok(csv.includes('15/01/2024 02:30:00'));
   assert.match(csv, /125,50/);
   assert.ok(csv.includes("'=formula"), 'spreadsheet formulas in text cells must be neutralized');
   assert.ok(csv.includes('Receita ""especial""; janeiro'), 'CSV quotes and separators must be escaped');
