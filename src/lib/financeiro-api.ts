@@ -113,15 +113,13 @@ export const downloadFinanceiroTransactions = async (filters: FinanceiroTransact
   if (!filters.periodStart || !filters.periodEnd) {
     throw new Error("Selecione as datas inicial e final para exportar o período.");
   }
-  const params = new URLSearchParams({
-    from: filters.periodStart,
-    to: filters.periodEnd,
-    ...Object.fromEntries(
-      Object.entries(filters).filter(([key, value]) =>
-        key !== "periodStart" && key !== "periodEnd" && typeof value === "string"
-      )
-    )
-  });
+  const params = new URLSearchParams();
+  params.set("from", filters.periodStart);
+  params.set("to", filters.periodEnd);
+  if (filters.type) params.set("type", filters.type);
+  if (filters.professionalId) params.set("professionalId", filters.professionalId);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.paymentMethod) params.set("paymentMethod", filters.paymentMethod);
   const token = localStorage.getItem("token");
   const response = await fetch(`${base}/transactions/export?${params.toString()}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {}
