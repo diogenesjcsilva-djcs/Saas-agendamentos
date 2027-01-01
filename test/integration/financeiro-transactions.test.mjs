@@ -228,6 +228,8 @@ test('PATCH edits only pending manual expenses and keeps tenant isolation', asyn
 });
 
 test('CSV export uses active filters, professional timezones, UTF-8 BOM and tenant isolation', async () => {
+  // Integration cases share one client IP; reset the isolated test limiter window between scenarios.
+  await db.query('DELETE FROM rate_limit_counters');
   await db.query("UPDATE providers SET time_zone='America/Los_Angeles' WHERE id=$1 AND tenant_id=$2", [providerA, tenantA.id]);
   const suffix = Date.now();
   const ids = [
@@ -257,7 +259,7 @@ test('CSV export uses active filters, professional timezones, UTF-8 BOM and tena
   assert.ok((exportResponse.headers.get('content-disposition') || '').includes('transacoes-2024-01-15-2024-01-15.csv'));
   assert.deepEqual(Array.from(exportBytes.slice(0, 3)), [0xEF, 0xBB, 0xBF], 'CSV must start with UTF-8 BOM');
   const csv = new TextDecoder().decode(exportBytes.slice(3));
-  assert.ok(csv.includes('Data;Descrição;Categoria;Tipo;Valor (R$);Forma de pagamento;Status;Profissional'));
+  assert.ok(csv.includes('"Data";"Descrição";"Categoria";"Tipo";"Valor (R$)";"Forma de pagamento";"Status";"Profissional"'));
   assert.ok(csv.includes('15/01/2024 00:30:00'));
   assert.ok(csv.includes('15/01/2024 02:30:00'));
   assert.match(csv, /125,50/);
@@ -269,6 +271,7 @@ test('CSV export uses active filters, professional timezones, UTF-8 BOM and tena
 });
 
 test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
+  await db.query('DELETE FROM rate_limit_counters');
   const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
     type: 'despesa', amountCents: 3200, category: 'material'
   }});
