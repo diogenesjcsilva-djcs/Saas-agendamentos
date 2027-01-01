@@ -1,86 +1,163 @@
-# SchedulerSaaS
+# UseAgendeAI
 
-Plataforma SaaS multi-tenant de agendamentos, construída com **.NET 8** no backend e **Next.js 14** no frontend, com isolamento de dados por tenant, prevenção de conflitos de horário em nível de banco de dados e suporte nativo a fusos horários.
+Plataforma SaaS de agendamentos para profissionais de serviços. O produto permite que clientes consultem serviços e horários disponíveis e façam agendamentos online, enquanto o profissional administra sua agenda, disponibilidade e operação.
 
-## ✨ Principais características
+**Aplicação:** https://useagendeai.vercel.app
 
-- **Multi-tenancy real**: isolamento de dados via coluna `tenant_id`, com resolução automática do tenant a partir do subdomínio e claims do JWT
-- **Prevenção de overlap de agendamentos no banco**: uso de `btree_gist` e `EXCLUDE USING GIST` no PostgreSQL, garantindo que conflitos de horário sejam impossíveis mesmo sob concorrência
-- **Tratamento correto de fusos horários**: NodaTime no lugar do `DateTime` nativo, eliminando bugs clássicos de UTC/local
-- **Autenticação segura**: JWT com cookies `httpOnly`, via route handlers do Next.js atuando como proxy
-- **Cache de disponibilidade**: Redis para consultas rápidas de horários livres
-- **Jobs assíncronos**: Hangfire para lembretes e tarefas em background
-- **Billing integrado**: Stripe para assinaturas e cobrança recorrente
+## Funcionalidades implementadas
 
-## 🏗️ Arquitetura
+### Agendamentos
+- Cadastro e gerenciamento de serviços, duração, intervalo e preço.
+- Regras de disponibilidade e exceções de agenda.
+- Agendamento por cliente e gestão dos agendamentos pelo profissional.
+- Validação de conflitos de horário no backend e no PostgreSQL.
+- Registro do preço do serviço no agendamento, preservando o valor contratado mesmo que o preço seja alterado depois.
 
-### Backend (.NET 8)
+### Contas e isolamento
+- Autenticação por JWT.
+- Perfis de cliente e profissional, com permissões distintas.
+- Separação dos dados por estabelecimento (`tenant_id`).
+- O middleware valida a identidade e o vínculo atual do usuário no banco; os dados de autorização não são aceitos apenas a partir das claims do token.
+- Proteção de rotas administrativas e limitação de taxa em operações sensíveis.
 
-Solução dividida em três projetos, seguindo separação de responsabilidades:
+### Gestão financeira do prestador
+- Receitas automáticas vinculadas a agendamentos concluídos, inicialmente pendentes e protegidas contra duplicidade.
+- Confirmação manual de recebimento por dinheiro, Pix, cartão ou transferência.
+- Cadastro e edição de despesas manuais categorizadas.
+- Gestão de profissionais e regras de comissão com data de vigência.
+- Prévia e fechamento de comissões, com registro dos valores e das receitas que compõem o fechamento.
+- Comissão calculada somente sobre receitas pagas.
+- Dashboard com caixa do dia e do mês, receita, despesa, saldo, gráfico diário e próximos recebimentos pendentes.
+- Exportação CSV para contador, com filtros, UTF-8 com BOM, valores em formato brasileiro e proteção contra fórmulas de planilha.
 
-```
-SchedulerSaaS.Domain          # Entidades, regras de negócio, sem dependências externas
-SchedulerSaaS.Infrastructure  # EF Core, PostgreSQL, Redis, Hangfire, implementações
-SchedulerSaaS.Api             # Controllers, middlewares, configuração da aplicação
-```
+## Tecnologias
 
-**Stack**: ASP.NET Core 8 · Entity Framework Core · PostgreSQL · NodaTime · Redis · Hangfire
+| Camada | Tecnologias |
+|---|---|
+| Frontend | React 19, TypeScript, Vite 6, Tailwind CSS 4 |
+| Backend/API | Node.js 22, Express 4, TypeScript |
+| Banco de dados | PostgreSQL 16, driver `pg` |
+| Autenticação | JWT (`jsonwebtoken`) e hashes de senha com `bcryptjs` |
+| Gráficos | Recharts, com carregamento lazy no dashboard financeiro |
+| Testes | Node.js `node:test`, TypeScript `tsx`, PostgreSQL isolado no CI |
+| Deploy | Vercel |
 
-**Componentes-chave**:
-- `TenantResolutionMiddleware` — resolve o tenant atual a partir das claims do JWT
-- EF Core Global Query Filters — garantem que queries nunca vazem dados entre tenants
-- Constraint `EXCLUDE USING GIST` — bloqueia overlaps de agendamento diretamente no schema do banco
+## Arquitetura
 
-### Frontend (Next.js 14)
+A aplicação é servida por um processo Express. Em desenvolvimento, o servidor integra o middleware do Vite; em produção, serve os arquivos compilados do frontend e monta a API sob `/api`.
 
-- App Router com suporte a **subdomínios por tenant**
-- Route handlers atuando como proxy para a API, mantendo cookies `httpOnly` fora do alcance do JavaScript no cliente
-- Tipos TypeScript gerados a partir do schema OpenAPI da API
+- `server.ts`: inicialização do Express, cabeçalhos de segurança e integração com Vite.
+- `src/lib/api-routes.ts`: rotas da API de agendamentos, autenticação e demais recursos.
+- `src/lib/financeiro-routes.ts`: endpoints do módulo financeiro.
+- `src/lib/auth-middleware.ts`: validação do JWT e revalidação da conta, papel, tenant e vínculo do profissional no PostgreSQL.
+- `src/lib/db.ts`: pool PostgreSQL e configuração TLS.
+- `src/components/`: telas e componentes React.
+- `src/scripts/migrations/`: migrations SQL versionadas e testes de integridade.
 
-## 🚀 Como rodar localmente
+### Modelo financeiro
+
+O módulo financeiro reutiliza `providers` como entidade de profissionais e utiliza principalmente:
+
+- `transactions`: receitas e despesas, com valor em centavos, status, profissional, categoria e data.
+- `commission_rules`: percentual de comissão e sua data de vigência.
+- `commission_closures`: fechamento por profissional e período.
+- `commission_closure_items`: snapshot das receitas, percentuais e valores incluídos em cada fechamento.
+
+As relações e constraints do PostgreSQL reforçam o vínculo entre tenant, profissional, agendamento e transação. Um índice único parcial impede mais de uma receita para o mesmo agendamento.
+
+## Regras técnicas importantes
+
+1. **Isolamento por estabelecimento:** toda operação financeira é limitada ao tenant da sessão autenticada; relacionamentos compostos e constraints no banco reforçam esse limite.
+2. **Valores monetários:** armazenados como inteiros em centavos. Evite usar ponto flutuante para cálculos financeiros.
+3. **Fusos horários:** cada profissional pode ter um fuso IANA próprio. Filtros, agregações, fechamento de comissão e exportação consideram esse fuso.
+4. **Receita automática:** a conclusão de um agendamento gera no máximo uma receita pendente, usando o preço registrado no próprio agendamento.
+5. **Comissões:** somente receitas com status `pago` entram no cálculo. As regras têm vigência por data; regras já vigentes não são alteradas retroativamente.
+6. **Autorização:** o backend consulta a conta atual no banco e não confia exclusivamente em tenant, papel ou vínculo enviados no JWT.
+
+## Como executar localmente
 
 ### Pré-requisitos
-- .NET 8 SDK
-- Node.js 18+
-- PostgreSQL (com extensão `btree_gist`)
-- Redis
 
-### Backend
+- Node.js 22 ou compatível com o workflow de CI.
+- npm.
+- PostgreSQL 16 (ou versão compatível com as migrations).
 
-```bash
-cd SchedulerSaaS.Api
-dotnet restore
-dotnet ef database update
-dotnet run
+### Configuração
+
+Crie um banco PostgreSQL local e configure as variáveis de ambiente antes de iniciar:
+
+```env
+DATABASE_URL=postgresql://usuario:senha@localhost:5432/useagendeai
+JWT_SECRET=uma-chave-aleatoria-com-pelo-menos-32-caracteres
 ```
 
-### Frontend
+Em desenvolvimento local, pode-se definir `DATABASE_SSL=false` para um PostgreSQL sem TLS. **Não use essa opção em produção**: o backend exige TLS com validação de certificado em produção.
+
+### Instalação e execução
 
 ```bash
-cd frontend
-npm install
+npm ci
+npm run db:migrate
 npm run dev
 ```
 
-> ⚠️ Configure as variáveis de ambiente (connection string do PostgreSQL, Redis, chaves do Stripe e segredo JWT) antes de iniciar. Veja `.env.example`.
+O servidor de desenvolvimento fica disponível em `http://localhost:3000`.
 
-## 📋 Roadmap
+### Migrations do módulo financeiro
 
-- [ ] `docker-compose.yml` para orquestrar API, banco, Redis e frontend
-- [ ] Autenticação completa e emissão de JWT
-- [ ] Proteção da rota `/dashboard`
-- [ ] Integração de billing com Stripe
-- [ ] Testes automatizados (unitários e integração)
-- [ ] Geração de tipos TypeScript a partir do OpenAPI com backend em produção
+Em um banco local preparado, aplique as migrations na ordem:
 
-## 🛠️ Decisões técnicas
+```bash
+npm run db:migrate:financeiro
+npm run db:migrate:financeiro:v2
+npm run db:migrate:issue-25
+```
+
+As migrations alteram o schema. Faça backup e revise o ambiente e o destino antes de executá-las. Os comandos de rollback são destinados a cenários controlados de desenvolvimento/teste; não execute rollback em produção sem plano de recuperação e autorização explícita.
+
+## Testes e validação
+
+Com as dependências instaladas e as variáveis de ambiente de teste configuradas:
+
+```bash
+npm run lint
+npm run test:timezone
+npm run test:db-config
+npm run test:financeiro
+npm run test:financeiro:v2
+node --import tsx --test test/integration/*.test.mjs
+```
+
+O workflow do GitHub Actions executa validação TypeScript, testes unitários, build de produção, migrations e testes de integração em um serviço PostgreSQL isolado, além de varredura de segredos com Gitleaks. Os testes de integração não devem apontar para o banco de produção.
+
+## Roadmap
+
+### Próximas melhorias
+- Fluxo de convite e ativação de acesso individual para profissionais, incluindo a configuração e validação do serviço de e-mail.
+- Validação manual complementar de acessibilidade por teclado e leitor de tela nos diálogos do Financeiro.
+
+### Possibilidades para uma futura versão financeira (fora do escopo v1)
+- Integração de pagamentos e repasses via Stripe Connect ou provedor equivalente.
+- Fluxo de reembolsos.
+- Pacotes de serviços e assinaturas.
+- Despesas recorrentes.
+- Relatórios gerenciais e demonstrativos em PDF.
+
+Esses itens são possibilidades de evolução, não funcionalidades atualmente disponíveis.
+
+## Decisões técnicas
 
 | Decisão | Motivo |
 |---|---|
-| NodaTime em vez de `DateTime` | Evita bugs de conversão UTC/local em agendamentos |
-| `tenant_id` + Global Query Filters | Isolamento de dados simples e à prova de erro humano |
-| `EXCLUDE USING GIST` no Postgres | Conflitos de horário travados no banco, não só na aplicação |
-| Cookies `httpOnly` via proxy Next.js | Tokens JWT nunca expostos ao JavaScript do cliente |
+| React + Vite e API Express no mesmo servidor | Frontend e API compartilham a aplicação e o deploy atual |
+| PostgreSQL com `tenant_id` e chaves estrangeiras compostas | Isolamento e integridade entre estabelecimentos |
+| JWT com revalidação da conta no banco | Alterações de papel, vínculo ou status têm efeito sem depender da expiração do token |
+| Valores monetários em centavos (`INTEGER`) | Evita erros de precisão de ponto flutuante |
+| Índice único parcial para receita por agendamento | Garante idempotência mesmo em chamadas concorrentes |
+| `effective_from` nas regras de comissão | Preserva o histórico e aplica o percentual correto por data |
+| Fuso IANA por profissional | Mantém períodos financeiros e agenda coerentes com o horário local |
+| Gráficos carregados sob demanda | Evita aumentar desnecessariamente o bundle inicial |
 
-## 📄 Licença
+## Licença
 
+Consulte os termos de licença definidos neste repositório.
