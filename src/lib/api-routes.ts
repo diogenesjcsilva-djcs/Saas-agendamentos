@@ -308,6 +308,12 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
     tenantDescription 
   } = req.body;
 
+  const tenantSettingsRequested = [slug, themeColor, tenantName, tenantDescription]
+    .some(value => value !== undefined);
+  if (tenantSettingsRequested && user.isTenantAdmin !== true) {
+    return res.status(403).json({ error: "Apenas o administrador do estabelecimento pode alterar suas configurações." });
+  }
+
   try {
     // Validate optional profile fields before normalization or persistence.
     if (email !== undefined && email !== null && email !== '' && !isValidEmail(email)) {
@@ -385,8 +391,9 @@ router.put('/provider/settings', authMiddleware, async (req: AuthenticatedReques
         [targetName, targetEmail, bio || '', avatarUrl || null, locationType, timeZone || null, user.providerId]
       );
 
-      // Update Tenant Table (if tenantId is associated)
-      if (user.tenantId) {
+      // Tenant configuration and branding are administrator-only. A provider
+      // may still update their own profile/avatar without changing shared tenant data.
+      if (user.tenantId && user.isTenantAdmin === true) {
         let cleanSlug = slug ? slug.toLowerCase().trim().replace(/[^a-z0-9-]/g, '-') : null;
         if (cleanSlug) {
           const existingTenantSlug = await client.query(`SELECT id FROM tenants WHERE slug = $1 AND id != $2`, [cleanSlug, user.tenantId]);
