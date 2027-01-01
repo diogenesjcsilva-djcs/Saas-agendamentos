@@ -139,3 +139,13 @@ export const updateFinanceiroTransactionStatus = (
 
 export const deleteFinanceiroTransaction = (id: string) =>
   request<{ success: boolean; id: string }>(`/transactions/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+export const updateFinanceiroTransaction = (id: string, data: {
+  amountCents: number;
+  category: string;
+  description?: string;
+  incurredAt: string;
+  professionalId: string;
+}) => request<FinanceiroTransaction>(`/transactions/${encodeURIComponent(id)}`, {
+  method: "PATCH", body: JSON.stringify(data)
+});

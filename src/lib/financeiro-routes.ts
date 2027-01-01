@@ -404,7 +404,61 @@ router.get('/transactions', async (req: AuthenticatedRequest, res: Response) => 
 });
 
 router.patch('/transactions/:id', async (req: AuthenticatedRequest, res: Response) => {
-  const { status, paymentMethod } = req.body ?? {};
+  const body = req.body ?? {};
+  const { status, paymentMethod } = body;
+
+  // Editing is intentionally limited to pending, manually-created expenses.
+  // Revenue and appointment/commission entries remain immutable.
+  if (status === undefined) {
+    const { amountCents, category, description, incurredAt, professionalId } = body;
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents > 2147483647 ||
+        typeof category !== 'string' || !category.trim() || category.trim().length > 100 ||
+        (description !== undefined && description !== null &&
+          (typeof description !== 'string' || description.length > 1000)) ||
+        !validInstant(incurredAt) || typeof professionalId !== 'string' || !professionalId.trim()) {
+      return res.status(400).json({ error: 'Dados da despesa inválidos.' });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query(
+        'SELECT id, type, status, appointment_id, category FROM transactions WHERE id=$1 AND tenant_id=$2 FOR UPDATE',
+        [req.params.id, req.user!.tenantId]
+      );
+      if (!current.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Transação não encontrada neste estabelecimento.' });
+      }
+      const transaction = current.rows[0];
+      if (transaction.type !== 'despesa' || transaction.status !== 'pendente' ||
+          transaction.appointment_id !== null || transaction.category === 'comissao') {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Somente despesas manuais pendentes podem ser editadas.' });
+      }
+      const professional = await client.query(
+        'SELECT id FROM providers WHERE id=$1 AND tenant_id=$2 AND active=TRUE',
+        [professionalId.trim(), req.user!.tenantId]
+      );
+      if (!professional.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Profissional ativo não encontrado neste estabelecimento.' });
+      }
+      const updated = await client.query(
+        'UPDATE transactions SET professional_id=$3, amount_cents=$4, category=$5, description=$6, incurred_at=$7::timestamptz WHERE id=$1 AND tenant_id=$2 RETURNING ' + transactionColumns,
+        [req.params.id, req.user!.tenantId, professionalId.trim(), amountCents, category.trim(), description?.trim() || null, incurredAt]
+      );
+      await client.query('COMMIT');
+      const row = updated.rows[0];
+      return res.json({ ...row, amountCents: Number(row.amountCents) });
+    } catch {
+      try { await client.query('ROLLBACK'); } catch { /* ignore rollback errors */ }
+      return res.status(500).json({ error: 'Não foi possível editar a despesa.' });
+    } finally {
+      client.release();
+    }
+  }
+
   if (!['pago', 'cancelado'].includes(status) ||
       (status === 'pago' && !paymentMethods.includes(paymentMethod)) ||
       (status === 'cancelado' && paymentMethod !== undefined && paymentMethod !== null)) {

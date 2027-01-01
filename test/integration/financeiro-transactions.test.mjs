@@ -178,6 +178,55 @@ test('PATCH confirms or cancels only pending transactions and enforces tenant is
   assert.ok(filtered.data.some(item => item.id === created.data.id));
 });
 
+test('PATCH edits only pending manual expenses and keeps tenant isolation', async () => {
+  const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'despesa', amountCents: 3200, category: 'material', description: 'Compra inicial'
+  }});
+  assert.equal(expense.response.status, 201);
+
+  const foreign = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'PATCH', token: tokenB, body: {
+      amountCents: 4500, category: 'material', description: 'Alteração indevida',
+      incurredAt: '2024-02-01T15:00:00.000Z', professionalId: providerB
+    }
+  });
+  assert.equal(foreign.response.status, 404);
+
+  const edited = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'PATCH', token: tokenA, body: {
+      amountCents: 4500, category: 'equipamento', description: 'Compra corrigida',
+      incurredAt: '2024-02-01T15:00:00.000Z', professionalId: providerA
+    }
+  });
+  assert.equal(edited.response.status, 200, JSON.stringify(edited.data));
+  assert.equal(edited.data.amountCents, 4500);
+  assert.equal(edited.data.category, 'equipamento');
+  assert.equal(edited.data.description, 'Compra corrigida');
+
+  const revenue = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
+    type: 'receita', amountCents: 7000, category: 'avulsa'
+  }});
+  const deniedRevenue = await request('/financeiro/transactions/' + revenue.data.id, {
+    method: 'PATCH', token: tokenA, body: {
+      amountCents: 8000, category: 'avulsa', description: 'Não editar',
+      incurredAt: '2024-02-01T15:00:00.000Z', professionalId: providerA
+    }
+  });
+  assert.equal(deniedRevenue.response.status, 409);
+
+  const paid = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'PATCH', token: tokenA, body: { status: 'pago', paymentMethod: 'pix' }
+  });
+  assert.equal(paid.response.status, 200);
+  const deniedPaidEdit = await request('/financeiro/transactions/' + expense.data.id, {
+    method: 'PATCH', token: tokenA, body: {
+      amountCents: 9000, category: 'equipamento', description: 'Já pago',
+      incurredAt: '2024-02-01T15:00:00.000Z', professionalId: providerA
+    }
+  });
+  assert.equal(deniedPaidEdit.response.status, 409);
+});
+
 test('DELETE is restricted to manual expenses and tenant-owned records', async () => {
   const expense = await request('/financeiro/transactions', { method: 'POST', token: tokenA, body: {
     type: 'despesa', amountCents: 3200, category: 'material'
