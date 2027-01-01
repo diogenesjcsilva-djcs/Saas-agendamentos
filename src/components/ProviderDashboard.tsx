@@ -642,7 +642,7 @@ export default function ProviderDashboard({
         </div>
 
         {/* Tab Buttons */}
-        <nav aria-label="Seções do painel" className="-mx-6 px-6 md:mx-0 md:px-0 flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
+        <nav aria-label="Seções do painel" className="-mx-6 px-6 md:mx-0 md:px-0 flex md:flex-col gap-1 overflow-x-auto pb-2 md:pb-0 dashboard-tab-navigation">
           <Button
             variant="none"
             size="none"
