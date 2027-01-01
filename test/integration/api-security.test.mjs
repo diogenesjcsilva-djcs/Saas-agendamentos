@@ -310,6 +310,7 @@ test('authenticated client cannot book under a different email address', async (
 
 
 test('authentication rate limit is enforced by the shared PostgreSQL counter', async () => {
+  const startedAt = new Date();
   const statuses = [];
   for (let attempt = 0; attempt < 25; attempt += 1) {
     const result = await request('/auth/login', {
@@ -320,7 +321,14 @@ test('authentication rate limit is enforced by the shared PostgreSQL counter', a
     statuses.push(result.response.status);
     if (result.response.status === 429) break;
   }
-  assert.ok(statuses.includes(429), `expected HTTP 429, received: ${statuses.join(', ')}`);
+  const counters = await db.query(
+    'SELECT key, request_count AS "requestCount" FROM rate_limit_counters WHERE window_started_at >= $1 ORDER BY request_count DESC',
+    [startedAt]
+  );
+  assert.ok(
+    statuses.includes(429),
+    `expected HTTP 429, received: ${statuses.join(', ')}; recent PostgreSQL counters: ${JSON.stringify(counters.rows)}`
+  );
 });
 
 test('non-admin provider cannot change tenant settings but can edit their own profile', async () => {
