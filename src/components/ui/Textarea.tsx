@@ -8,9 +8,9 @@ import { FOCUS_RING, SURFACE, type ControlSurface, type ControlTone } from "./co
 export type TextareaSize = "sm" | "md" | "lg";
 
 const SIZES: Record<TextareaSize, string> = {
-  sm: "px-3 py-2 text-xs",
-  md: "px-4 py-2.5 text-xs",
-  lg: "px-4 py-2.5 text-sm",
+  sm: "px-3 py-2 text-base sm:text-xs",
+  md: "px-4 py-2.5 text-base sm:text-xs",
+  lg: "px-4 py-2.5 text-base sm:text-sm",
 };
 
 interface TextareaProps {
