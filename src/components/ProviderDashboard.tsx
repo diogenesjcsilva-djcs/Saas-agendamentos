@@ -61,7 +61,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { addCalendarDays, getZonedDateTimeParts } from "../lib/timezone.js";
-import { getPublicTenantUrl, PUBLIC_APP_URL } from "../lib/public-url.js";
+import { getPublicTenantUrl } from "../lib/public-url.js";
 import FinanceiroDashboard from "./FinanceiroDashboard.js";
 import Button from "./ui/Button.js";
 import IconButton from "./ui/IconButton.js";
