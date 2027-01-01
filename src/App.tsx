@@ -27,7 +27,7 @@ import Spinner from "./components/ui/Spinner.js";
 import Textarea from "./components/ui/Textarea.js";
 import TopBar from "./components/layout/TopBar.js";
 import PageContainer from "./components/layout/PageContainer.js";
-import { getPublicTenantUrl, PUBLIC_APP_URL } from "./lib/public-url.js";
+import { getPublicTenantUrl } from "./lib/public-url.js";
 
 interface TenantRegistrationFormProps {
   onCancel: () => void;
